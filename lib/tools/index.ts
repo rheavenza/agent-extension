@@ -30,6 +30,7 @@ import { analyzeTimeline, hasTransformingCommand, isSafeFieldName } from '../spl
 import { splApprovalReasons } from '../splunk/spl';
 import { DEFAULT_SETTINGS } from '../settings';
 import { listTabs, resolveTab, runInTab, tabsForAgent } from '../tabs';
+import { buildBrowserApproval, buildBrowserTools } from './browser';
 
 const tabIdSchema = z.number().int().optional().describe('Browser tab id from list_tabs. Omit to auto-pick.');
 
@@ -376,6 +377,8 @@ export function buildTools(s: Settings) {
         return { kind, index: index ?? null, rows: res.results, messages: res.messages };
       },
     }),
+
+    ...buildBrowserTools(s),
   };
 }
 
@@ -390,6 +393,7 @@ export function buildToolApproval(s: Pick<Settings, 'splunkTrustedMacros'>) {
       : ('not-applicable' as const);
   };
   return {
+    ...buildBrowserApproval(),
     servicenow_add_note: (input: { field?: 'work_notes' | 'comments'; table?: string }) =>
       ({
         type: 'user-approval',

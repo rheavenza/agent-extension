@@ -21,6 +21,7 @@ const PRUNABLE = new Set([
   'read_page_text',
   'servicenow_read_attachment',
   'servicenow_kb_search',
+  'browser_snapshot',
 ]);
 
 export interface PruneOptions {
@@ -50,6 +51,16 @@ export function summarizeToolOutput(toolName: string, value: Json, sampleRows = 
       return trimmed(
         { title: value.title, url: value.url, text: cut(value.text, 1000) },
         'Older page read trimmed to save context. Call read_page_text again if you need the full text.',
+      );
+    case 'browser_snapshot':
+      return trimmed(
+        {
+          url: value.url,
+          title: value.title,
+          elementCount: value.elements?.length ?? 0,
+          mediaCount: value.media?.length ?? 0,
+        },
+        'Older snapshot trimmed: its refs may be stale. Call browser_snapshot again before acting.',
       );
     case 'servicenow_read_attachment': {
       const { excerpt, ...meta } = value;
@@ -113,6 +124,17 @@ const UNTRUSTED = new Set([
   'splunk_knowledge',
   'splunk_metadata',
   'list_tabs',
+  // Browser mode: every result carries page titles, URLs, labels or text written by the site.
+  'browser_tabs',
+  'browser_snapshot',
+  'browser_click',
+  'browser_type',
+  'browser_select',
+  'browser_press_key',
+  'browser_scroll',
+  'browser_media',
+  'browser_navigate',
+  'browser_wait',
 ]);
 
 const TAG = /<\s*\/?\s*untrusted\b/gi;

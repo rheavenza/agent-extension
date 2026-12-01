@@ -3,18 +3,12 @@ import { lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } f
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LocalAgentTransport } from '@/lib/agent/agent';
 import { saveChat, type StoredChat } from '@/lib/chat-store';
-import { PROVIDER_LABELS, saveSettings, type ProviderId, type Settings } from '@/lib/settings';
+import { MODE_IDS, MODES, modeInfo } from '@/lib/modes';
+import { PROVIDER_LABELS, saveSettings, type AgentMode, type ProviderId, type Settings } from '@/lib/settings';
 import ErrorBoundary from './ErrorBoundary';
 import Message from './Message';
 
-const SUGGESTIONS = [
-  'Read the ServiceNow ticket open in my tab and find related errors in Splunk.',
-  'List the active tickets I opened.',
-  'Which Splunk indexes can I search?',
-];
-
-export const SUMMARIZE_PROMPT =
-  "Stop investigating. Don't run any more tools. Report what you've found so far: what you checked (with SPL and sids), what you found (or that nothing relevant turned up), what is still unknown, and what to try next.";
+export const SUMMARIZE_PROMPT = MODES.investigate.summarizePrompt;
 
 export default function Chat({
   chat,
@@ -70,11 +64,26 @@ export default function Chat({
   };
 
   const p = settings.providers[settings.provider];
+  const mode = modeInfo(settings.mode);
   const needsKey = !p.apiKey && settings.provider !== 'nim';
 
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center gap-2 border-b border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
+        <select
+          className="rounded border border-zinc-300 bg-transparent px-1 py-0.5 text-xs font-medium dark:border-zinc-700"
+          value={settings.mode ?? 'investigate'}
+          onChange={(e) => saveSettings({ ...settings, mode: e.target.value as AgentMode })}
+          disabled={busy}
+          title="Mode"
+          aria-label="Mode"
+        >
+          {MODE_IDS.map((id) => (
+            <option key={id} value={id} className="bg-white dark:bg-zinc-900">
+              {MODES[id].label}
+            </option>
+          ))}
+        </select>
         <select
           className="rounded border border-zinc-300 bg-transparent px-1 py-0.5 text-xs dark:border-zinc-700"
           value={settings.provider}
@@ -111,10 +120,8 @@ export default function Chat({
         )}
         {messages.length === 0 && (
           <div className="space-y-2 pt-6 text-sm">
-            <p className="text-zinc-500">
-              I work in your open ServiceNow and Splunk tabs using the sessions you're already logged in with.
-            </p>
-            {SUGGESTIONS.map((s) => (
+            <p className="text-zinc-500">{mode.intro}</p>
+            {mode.suggestions.map((s) => (
               <button
                 key={s}
                 className="block w-full rounded border border-zinc-200 px-3 py-2 text-left hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
@@ -133,9 +140,9 @@ export default function Chat({
         {status === 'submitted' && <div className="text-xs text-zinc-500">Thinking…</div>}
         {showSummarize && (
           <div className="rounded border border-amber-400 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-            The agent stopped without writing a report.{' '}
-            <button className="underline" onClick={() => submit(SUMMARIZE_PROMPT)}>
-              Summarize what you found
+            The agent stopped without writing a {settings.mode === 'browser' ? 'summary' : 'report'}.{' '}
+            <button className="underline" onClick={() => submit(mode.summarizePrompt)}>
+              {settings.mode === 'browser' ? 'Summarize what you did' : 'Summarize what you found'}
             </button>
           </div>
         )}
@@ -161,7 +168,7 @@ export default function Chat({
         <textarea
           className="w-full resize-none rounded border border-zinc-300 bg-transparent p-2 text-sm outline-none focus:border-blue-500 dark:border-zinc-700"
           rows={3}
-          placeholder="Ask about a ticket, e.g. “Check INC0012345 in Splunk”. Enter sends, Shift+Enter adds a new line."
+          placeholder={mode.placeholder}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
