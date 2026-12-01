@@ -2,6 +2,11 @@
 
 A Chrome/Edge (MV3) side-panel chat agent. It reads ServiceNow tickets from a tab you already have open, then runs Splunk searches in a Splunk tab you already have open. It uses your existing browser sessions, so there's no login, no stored credentials and no backend. The agent loop runs in the side panel and calls Anthropic, OpenAI or NVIDIA NIM directly with your API key.
 
+It has two modes, picked in the chat header:
+
+- **SNOW → Splunk**: the ticket → logs investigation described below.
+- **Browser**: a general agent for the page you're looking at. It clicks, fills in and submits forms, scrolls, plays and pauses videos and moves on to the next one. See [Browser mode](#browser-mode).
+
 ## Install
 
 ```bash
@@ -53,12 +58,38 @@ Ticket text and log events are treated as untrusted. They reach the model wrappe
 
 **Tip:** put your environment's conventions in **Settings → Extra instructions**, for example: "app logs: `index=app_prod sourcetype=app:json`; ServiceNow `cmdb_ci` equals the Splunk `host`". This is the biggest single improvement to search quality.
 
+## Browser mode
+
+The agent looks at the page with `browser_snapshot`, which lists the interactive elements and any video/audio, each with a ref such as `e12`. It then acts on those refs. Refs are kept in the extension's isolated world, so the page's DOM is never tagged or changed. A navigation invalidates them, and the tools say so.
+
+| Tool | What it does | Approval |
+|---|---|---|
+| `browser_tabs` | Tabs in the current window | – |
+| `browser_snapshot` | URL, title, scroll position, interactive elements with refs, media state | site access |
+| `read_page_text` | The page's visible text | site access |
+| `browser_click` | Click by ref (DOM events, or trusted) and report occlusion and navigation | submit buttons, links to another site |
+| `browser_type` | Type into an input, textarea or editable element, optionally submitting | password and payment fields, `submit` |
+| `browser_select` | Pick a `<select>` option by value or text | site access |
+| `browser_press_key` | Enter, Escape, arrows, Space, single keys | Enter in a form |
+| `browser_scroll` | Scroll the page or its main pane, or scroll to a ref | site access |
+| `browser_media` | play / pause / seek / skip / mute / volume / rate / status | site access |
+| `browser_navigate` | Open a URL (http(s) only), back, forward, reload | opening another site |
+| `browser_wait` | Wait for text, a selector, load, a URL change or media end | site access |
+
+**Site access is per site.** The first action on a site the extension can't access yet shows **Grant access & continue** on the approval card, and Chrome then asks you for that one origin. **Settings → Browser agent** lists the sites granted this way, each with a Revoke button. Chrome never lets extensions act on `chrome://` pages, other extensions or the extension stores.
+
+**Trusted input fallback** (Settings → Browser agent, off by default): some sites ignore synthetic events, and browsers block `play()` without a user gesture. With this on, the agent can send real mouse and keyboard input through `chrome.debugger` when you or it asks for `trusted: true`. It also does this automatically when autoplay blocks a video. Chrome shows its "is debugging this browser" bar only while the agent is attached for that one action. Chrome doesn't allow `debugger` as an optional permission, so the extension asks for it at install, but it is never used while this setting is off.
+
+Page content reaches the model wrapped as untrusted, like ticket and log text.
+
 ## Layout
 
 ```
 entrypoints/  background.ts (opens side panel), sidepanel/ (chat), options/ (settings)
 components/   Chat, Message, ToolCard (incl. approve/deny), SettingsPage
-lib/agent/    ToolLoopAgent + in-page transport, system prompt
+lib/agent/    ToolLoopAgent + in-page transport, system prompts (per mode)
+lib/modes.ts  per-mode tools, suggestions and UI text
+lib/browser/  browser mode: approval rules, URL helpers, CDP trusted input
 lib/llm/      provider factory (Anthropic / OpenAI / NIM via OpenAI-compatible)
 lib/tools/    tool definitions + approval rules
 lib/servicenow, lib/splunk   REST clients + pure helpers (URL parsing, SPL guard, result trimming)
@@ -75,7 +106,8 @@ pnpm typecheck
 
 ## Troubleshooting
 
-- **"The extension has no access to this tab's site"**: add the site's pattern in Settings and click Save & grant access.
+- **"The extension has no access to this tab's site"**: in Browser mode, approve the access request in the side panel. For ServiceNow or Splunk, add the site's pattern in Settings and click Save & grant access.
+- **Browser mode: a click or video does nothing**: turn on Settings → Browser agent → Trusted input fallback. Close DevTools on that tab first, because Chrome allows only one debugger at a time.
 - **ServiceNow 401**: the `g_ck` token is missing or expired. Reload the ServiceNow tab.
 - **ServiceNow 403**: ACLs block REST for your role. The agent falls back to `read_page_text`.
 - **Splunk 401/403**: the session expired, or the `splunkweb_csrf_token_<port>` cookie is missing. Reload or log in to the Splunk tab.

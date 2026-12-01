@@ -64,7 +64,7 @@ export async function resolveTab(s: Settings, kind: Exclude<TabKind, 'other'>, t
   )[0];
 }
 
-async function waitForTabComplete(tabId: number, timeoutMs = 20_000): Promise<void> {
+export async function waitForTabComplete(tabId: number, timeoutMs = 20_000): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const t = await chrome.tabs.get(tabId);
@@ -93,7 +93,7 @@ export async function runInTab<A extends unknown[], R>(
     const msg = e instanceof Error ? e.message : String(e);
     if (/Cannot access|permission|host/i.test(msg)) {
       throw new Error(
-        `The extension has no access to this tab's site. Open the extension Settings, add the site's URL pattern, and click "Save & grant access". (${msg})`,
+        `The extension has no access to this tab's site. In browser mode, approve the access request in the side panel. For ServiceNow or Splunk, open Settings, add the site's URL pattern, and click "Save & grant access". (${msg})`,
       );
     }
     throw e;

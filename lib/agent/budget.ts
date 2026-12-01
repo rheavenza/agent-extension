@@ -10,6 +10,23 @@ You have used your step or time budget for this turn. Tools are disabled for thi
 export const LOW_BUDGET_NOTE = `# Budget running low
 You are close to your step or time budget for this turn. Stop widening the search. Run at most one or two more focused queries if they are essential, then write the report.`;
 
+export const BROWSER_WRAP_UP_NOTE = `# Budget exhausted: write your summary now
+You have used your step or time budget for this turn. Tools are disabled for this step. Do not ask to continue. Write a short summary now:
+- What you did, on which pages (titles or URLs)
+- What worked and what didn't (blocked clicks, missing elements, approvals the user denied)
+- What is left to do, and the next step you would take`;
+
+export const BROWSER_LOW_BUDGET_NOTE = `# Budget running low
+You are close to your step or time budget for this turn. Finish the current action or stop at a safe point (never halfway through a form), then write your summary.`;
+
+export interface BudgetNotes {
+  wrapUp: string;
+  low: string;
+}
+
+export const INVESTIGATE_BUDGET_NOTES: BudgetNotes = { wrapUp: WRAP_UP_NOTE, low: LOW_BUDGET_NOTE };
+export const BROWSER_BUDGET_NOTES: BudgetNotes = { wrapUp: BROWSER_WRAP_UP_NOTE, low: BROWSER_LOW_BUDGET_NOTE };
+
 export interface Budget {
   maxSteps: number;
   maxMinutes: number;
@@ -40,6 +57,7 @@ export function budgetPrepareStep<T extends ToolSet>(
   budget: Budget,
   base: string,
   now: () => number = Date.now,
+  notes: BudgetNotes = INVESTIGATE_BUDGET_NOTES,
 ): PrepareStepFunction<T> {
   const start = now();
   const timeMs = budget.maxMinutes * 60_000;
@@ -47,10 +65,10 @@ export function budgetPrepareStep<T extends ToolSet>(
     const elapsed = (budget.msUsed ?? 0) + now() - start;
     const stepsLeft = remainingSteps(budget) - stepNumber; // includes this step
     if (stepsLeft <= 1 || elapsed >= timeMs) {
-      return { toolChoice: 'none', instructions: `${base}\n\n${WRAP_UP_NOTE}` };
+      return { toolChoice: 'none', instructions: `${base}\n\n${notes.wrapUp}` };
     }
     if (stepsLeft <= 4 || elapsed >= timeMs * 0.8) {
-      return { instructions: `${base}\n\n${LOW_BUDGET_NOTE}` };
+      return { instructions: `${base}\n\n${notes.low}` };
     }
     return { instructions: base };
   };

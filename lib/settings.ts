@@ -1,4 +1,5 @@
 export type ProviderId = 'anthropic' | 'openai' | 'nim';
+export type AgentMode = 'investigate' | 'browser';
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export interface ProviderConfig {
@@ -8,6 +9,8 @@ export interface ProviderConfig {
 }
 
 export interface Settings {
+  /** investigate: ServiceNow ticket → Splunk logs. browser: act on any web page. */
+  mode: AgentMode;
   provider: ProviderId;
   providers: Record<ProviderId, ProviderConfig>;
   /** Anthropic only. */
@@ -24,6 +27,8 @@ export interface Settings {
   splunkSearchTimeoutSec: number;
   /** Show each finished job (?sid=) in a background Splunk tab the agent owns, so you can see it. */
   splunkSyncTab: boolean;
+  /** Browser mode: fall back to trusted input through chrome.debugger when a page ignores synthetic events. */
+  browserTrustedInput: boolean;
   maxSteps: number;
   /** Wall-clock budget per turn; when it runs out the agent must report what it has. */
   maxMinutes: number;
@@ -37,6 +42,7 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
+  mode: 'investigate',
   provider: 'anthropic',
   providers: {
     anthropic: { apiKey: '', model: 'claude-opus-5-5', baseURL: 'https://api.anthropic.com/v1' },
@@ -52,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   splunkMaxResults: 50,
   splunkSearchTimeoutSec: 120,
   splunkSyncTab: true,
+  browserTrustedInput: false,
   maxSteps: 25,
   maxMinutes: 8,
   extraInstructions: '',

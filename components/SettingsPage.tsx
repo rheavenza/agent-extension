@@ -34,6 +34,30 @@ export default function SettingsPage() {
   const [macrosText, setMacrosText] = useState('');
   const [status, setStatus] = useState<{ msg: string; ok: boolean } | null>(null);
   const [granted, setGranted] = useState<Record<string, boolean>>({});
+  const [sites, setSites] = useState<string[]>([]);
+
+  // Sites granted from the side panel in browser mode: everything not needed by the configured
+  // ServiceNow, Splunk and provider origins.
+  const refreshSites = async (cfg: Settings) => {
+    try {
+      const all = await chrome.permissions.getAll();
+      const needed = new Set(requiredOrigins(cfg));
+      setSites((all.origins ?? []).filter((o) => !needed.has(o)).sort());
+    } catch {
+      setSites([]);
+    }
+  };
+  const revoke = async (origin: string) => {
+    await chrome.permissions.remove({ origins: [origin] }).catch(() => false);
+    if (s) await refreshSites(s);
+  };
+  const toggleTrusted = async (on: boolean) => {
+    if (!s) return;
+    setS({ ...s, browserTrustedInput: on });
+    // Saved right away so it applies to the next action without pressing Save.
+    const stored = await loadSettings();
+    await saveSettings({ ...stored, browserTrustedInput: on });
+  };
 
   const refreshGrants = async (cfg: Settings) => {
     const out: Record<string, boolean> = {};
@@ -54,6 +78,7 @@ export default function SettingsPage() {
       setSplunkText(cfg.splunkPatterns.join('\n'));
       setMacrosText((cfg.splunkTrustedMacros ?? []).join('\n'));
       refreshGrants(cfg);
+      refreshSites(cfg);
     });
   }, []);
 
@@ -87,12 +112,13 @@ export default function SettingsPage() {
     setSnowText(next.servicenowPatterns.join('\n'));
     setSplunkText(next.splunkPatterns.join('\n'));
     await refreshGrants(next);
+    await refreshSites(next);
     setStatus(ok ? { msg: 'Saved. Site access granted.', ok: true } : { msg: 'Saved, but site access was not granted.', ok: false });
   };
 
   return (
     <div className="mx-auto max-w-2xl space-y-8 p-6">
-      <h1 className="text-xl font-semibold">SNOW → Splunk Agent: Settings</h1>
+      <h1 className="text-xl font-semibold">Agent settings</h1>
 
       <section className="space-y-4">
         <h2 className="text-base font-semibold">Model provider</h2>
@@ -202,6 +228,41 @@ export default function SettingsPage() {
           <input type="checkbox" checked={s.splunkSyncTab} onChange={(e) => setS({ ...s, splunkSyncTab: e.target.checked })} />
           Show each finished search in a Splunk tab the agent opens in the background (your own tabs are never navigated)
         </label>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Browser agent</h2>
+        <p className="text-xs text-zinc-500">
+          In Browser mode the agent asks for access to each site the first time it needs it. Submitting forms, typing into
+          password or payment fields and leaving the current site always need your approval.
+        </p>
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={s.browserTrustedInput}
+            onChange={(e) => toggleTrusted(e.target.checked)}
+          />
+          <span>
+            Trusted input fallback
+            <span className="block text-xs text-zinc-500">
+              When a page ignores the agent's clicks or blocks a video from playing, it can send real input through Chrome's
+              debugger. Chrome shows an "is debugging this browser" bar for the moment it is attached. Takes effect right away.
+            </span>
+          </span>
+        </label>
+        <div className="space-y-1 text-xs">
+          <div className="text-sm font-medium">Sites granted to the browser agent</div>
+          {sites.length === 0 && <div className="text-zinc-500">None yet.</div>}
+          {sites.map((o) => (
+            <div key={o} className="flex items-center gap-2 font-mono">
+              <span className="flex-1 truncate">{o}</span>
+              <button className="btn" onClick={() => revoke(o)}>
+                Revoke
+              </button>
+            </div>
+          ))}
+        </div>
       </section>
 
       <section className="space-y-4">

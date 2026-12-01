@@ -9,9 +9,10 @@ import {
 import { createModel, providerOptions } from '../llm/providers';
 import type { Settings } from '../settings';
 import { buildToolApproval, buildTools } from '../tools';
-import { budgetPrepareStep, remainingSteps, type Budget } from './budget';
+import { modeInfo } from '../modes';
+import { BROWSER_BUDGET_NOTES, budgetPrepareStep, INVESTIGATE_BUDGET_NOTES, remainingSteps, type Budget } from './budget';
 import { pruneToolResults, wrapUntrusted } from './context';
-import { buildSystemPrompt } from './system-prompt';
+import { buildBrowserPrompt, buildSystemPrompt } from './system-prompt';
 
 export interface TurnUsage {
   stepsUsed: number;
@@ -19,18 +20,28 @@ export interface TurnUsage {
 }
 
 export function buildAgent(s: Settings, used: TurnUsage = { stepsUsed: 0, msUsed: 0 }) {
-  const instructions = buildSystemPrompt(s.extraInstructions);
+  const browser = s.mode === 'browser';
+  const instructions = browser ? buildBrowserPrompt(s.extraInstructions) : buildSystemPrompt(s.extraInstructions);
+  // Every tool stays declared (old chats keep rendering, and providers accept the tool history);
+  // the mode decides which ones the model may call.
   const tools = buildTools(s);
+  const activeTools = modeInfo(s.mode).tools as ReadonlyArray<keyof typeof tools & string>;
   const limits: Budget = { maxSteps: s.maxSteps, maxMinutes: s.maxMinutes, ...used };
-  const budget = budgetPrepareStep<typeof tools>(limits, instructions);
+  const budget = budgetPrepareStep<typeof tools>(
+    limits,
+    instructions,
+    Date.now,
+    browser ? BROWSER_BUDGET_NOTES : INVESTIGATE_BUDGET_NOTES,
+  );
   return new ToolLoopAgent({
     model: createModel(s),
     instructions,
     tools,
+    activeTools,
     toolApproval: buildToolApproval(s),
     stopWhen: stepCountIs(remainingSteps(limits)),
     prepareStep: async (opts) => {
-      // Forces a written report on the last step or when the time budget runs out.
+      // Forces a written report (or summary) on the last step or when the time budget runs out.
       const step = await budget(opts);
       // What the model sees, not what the chat keeps: older large results trimmed, and data from
       // tickets, pages and logs marked as untrusted.

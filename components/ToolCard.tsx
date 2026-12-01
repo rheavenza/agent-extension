@@ -1,4 +1,7 @@
 import type { ChatAddToolApproveResponseFunction } from 'ai';
+import { useState } from 'react';
+import { grantOriginFromReason } from '@/lib/browser/approval';
+import { originPattern } from '@/lib/browser/site';
 
 export interface ToolPartLike {
   type: string;
@@ -36,6 +39,16 @@ const LABELS: Record<string, string> = {
   servicenow_kb_search: 'Search knowledge base',
   servicenow_attachments: 'List attachments',
   servicenow_read_attachment: 'Read attachment',
+  browser_tabs: 'List tabs',
+  browser_snapshot: 'Look at page',
+  browser_click: 'Click',
+  browser_type: 'Type',
+  browser_select: 'Select',
+  browser_press_key: 'Press key',
+  browser_scroll: 'Scroll',
+  browser_media: 'Media',
+  browser_navigate: 'Navigate',
+  browser_wait: 'Wait',
 };
 
 function summary(name: string, input: any): string {
@@ -55,6 +68,18 @@ function summary(name: string, input: any): string {
   if (name === 'servicenow_related') return input.number ?? input.ci ?? '';
   if (name === 'servicenow_kb_search') return input.text ?? '';
   if (name === 'servicenow_attachments') return `${input.table ?? ''} ${input.sys_id ?? ''}`.trim();
+  if (name === 'browser_click') return `${input.ref ?? ''}${input.trusted ? ' (trusted)' : ''}`;
+  if (name === 'browser_type') {
+    const t = String(input.text ?? '');
+    return `${input.ref ?? ''}: ${t.length > 40 ? t.slice(0, 40) + '…' : t}${input.submit ? ' ⏎' : ''}`;
+  }
+  if (name === 'browser_select') return `${input.ref ?? ''}: ${input.value ?? ''}`;
+  if (name === 'browser_press_key') return input.key === ' ' ? 'Space' : (input.key ?? '');
+  if (name === 'browser_scroll') return input.ref ?? input.direction ?? '';
+  if (name === 'browser_media') return `${input.action}${input.value != null ? ` ${input.value}` : ''}`;
+  if (name === 'browser_navigate') return (input.action ?? 'open') === 'open' ? (input.url ?? '') : input.action;
+  if (name === 'browser_wait') return `${input.condition}${input.value ? `: ${input.value}` : ''}`;
+  if (name === 'browser_snapshot') return input.tabId != null ? `tab ${input.tabId}` : 'current tab';
   if (name === 'servicenow_read_attachment') return input.contains?.length ? `grep ${input.contains.join(', ')}` : (input.sys_id ?? '');
   return '';
 }
@@ -87,7 +112,28 @@ export default function ToolCard({
       ? `${out.returned}/${out.resultCount} rows${out.partial ? ' (partial)' : ''} · sid ${out.sid}`
       : name === 'read_servicenow_ticket' && out
         ? `${out.fields?.number ?? ''} ${out.fields?.short_description ?? ''}`
-        : '';
+        : name === 'browser_snapshot' && out
+          ? `${out.title ?? ''} · ${out.elements?.length ?? 0} elements${out.media?.length ? ` · ${out.media.length} media` : ''}`
+          : name === 'browser_media' && out?.ref
+            ? `${out.paused ? 'paused' : 'playing'} · ${out.currentTime ?? 0}s${out.duration ? ` / ${out.duration}s` : ''}${out.muted ? ' · muted' : ''}`
+            : out?.navigated && out.url
+              ? `now on ${out.url}`
+              : '';
+  const grantOrigin = part.state === 'approval-requested' ? grantOriginFromReason(part.approval?.requestReason) : null;
+  const [grantError, setGrantError] = useState<string | null>(null);
+
+  const approve = async () => {
+    const id = part.approval!.id;
+    if (!grantOrigin) return onApproval({ id, approved: true });
+    // Runs inside the click, which Chrome requires to show the permission prompt.
+    let ok = false;
+    try {
+      ok = await chrome.permissions.request({ origins: [originPattern(grantOrigin)] });
+    } catch (e) {
+      setGrantError((e as Error).message);
+    }
+    onApproval(ok ? { id, approved: true } : { id, approved: false, reason: `User did not grant access to ${grantOrigin}` });
+  };
 
   return (
     <div className="rounded border border-zinc-200 text-xs dark:border-zinc-800">
@@ -129,11 +175,8 @@ export default function ToolCard({
           <span className="flex-1 text-amber-900 dark:text-amber-200">
             {part.approval.requestReason ?? 'This action needs your approval.'}
           </span>
-          <button
-            className="btn btn-primary"
-            onClick={() => onApproval({ id: part.approval!.id, approved: true })}
-          >
-            Approve
+          <button className="btn btn-primary" onClick={approve}>
+            {grantOrigin ? 'Grant access & continue' : 'Approve'}
           </button>
           <button
             className="btn"
@@ -143,6 +186,7 @@ export default function ToolCard({
           </button>
         </div>
       )}
+      {grantError && <div className="border-t border-red-300 px-2 py-1 text-red-700 dark:text-red-300">{grantError}</div>}
     </div>
   );
 }
