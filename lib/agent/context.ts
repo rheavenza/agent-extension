@@ -124,6 +124,10 @@ const UNTRUSTED = new Set([
   'splunk_knowledge',
   'splunk_metadata',
   'list_tabs',
+  // Notes are written by the model from ticket and log text, so they are data too.
+  'search_memory',
+  'save_memory',
+  'rate_memory',
   // Browser mode: every result carries page titles, URLs, labels or text written by the site.
   'browser_tabs',
   'browser_snapshot',

@@ -39,6 +39,9 @@ const LABELS: Record<string, string> = {
   servicenow_kb_search: 'Search knowledge base',
   servicenow_attachments: 'List attachments',
   servicenow_read_attachment: 'Read attachment',
+  search_memory: 'Recall playbooks',
+  save_memory: 'Save playbook note',
+  rate_memory: 'Rate playbook',
   browser_tabs: 'List tabs',
   browser_snapshot: 'Look at page',
   browser_click: 'Click',
@@ -50,6 +53,32 @@ const LABELS: Record<string, string> = {
   browser_navigate: 'Navigate',
   browser_wait: 'Wait',
 };
+
+function MemoryPreview({ note }: { note: any }) {
+  if (!note) return null;
+  const row = (label: string, v?: string | string[]) =>
+    v && (Array.isArray(v) ? v.length : v.trim()) ? (
+      <div>
+        <div className="text-zinc-500">{label}</div>
+        <div className="whitespace-pre-wrap break-words">{Array.isArray(v) ? v.join(', ') : v}</div>
+      </div>
+    ) : null;
+  return (
+    <div className="space-y-1.5 rounded border border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="font-medium">
+        {note.title}
+        {note.id && <span className="ml-1 font-normal text-zinc-500">(updates {note.id})</span>}
+      </div>
+      {row('Applies to', note.appliesTo)}
+      {row('Keywords', note.keywords)}
+      {row('Fast route', note.fastRoute)}
+      {row('Dead ends', note.deadEnds)}
+      {row('Root cause', note.rootCause)}
+      {row('Resolution', note.resolution)}
+      {row('Learned from', note.sourceTicket)}
+    </div>
+  );
+}
 
 function summary(name: string, input: any): string {
   if (!input) return '';
@@ -68,6 +97,9 @@ function summary(name: string, input: any): string {
   if (name === 'servicenow_related') return input.number ?? input.ci ?? '';
   if (name === 'servicenow_kb_search') return input.text ?? '';
   if (name === 'servicenow_attachments') return `${input.table ?? ''} ${input.sys_id ?? ''}`.trim();
+  if (name === 'search_memory') return input.query ?? '';
+  if (name === 'save_memory') return input.title ?? '';
+  if (name === 'rate_memory') return `${input.id}: ${input.helped ? 'helped' : 'did not help'}`;
   if (name === 'browser_click') return `${input.ref ?? ''}${input.trusted ? ' (trusted)' : ''}`;
   if (name === 'browser_type') {
     const t = String(input.text ?? '');
@@ -170,6 +202,14 @@ export default function ToolCard({
         </div>
       </details>
 
+      {part.state === 'approval-requested' && name === 'save_memory' && (
+        <div className="border-t border-amber-300 bg-amber-50 p-2 dark:border-amber-800 dark:bg-amber-950/40">
+          <MemoryPreview note={input} />
+          <div className="mt-1 text-amber-900 dark:text-amber-200">
+            Approve to save it. You can edit or delete notes later in Settings → Memory.
+          </div>
+        </div>
+      )}
       {part.state === 'approval-requested' && part.approval && (
         <div className="flex items-center gap-2 border-t border-amber-300 bg-amber-50 px-2 py-1.5 dark:border-amber-800 dark:bg-amber-950/40">
           <span className="flex-1 text-amber-900 dark:text-amber-200">
