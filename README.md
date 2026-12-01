@@ -45,6 +45,8 @@ For development, `pnpm dev` launches Chromium with hot reload (it needs Chrome o
 | `splunk_knowledge` | Lists saved searches, macros, eventtypes or lookups across apps | – |
 | `splunk_metadata` | Lists indexes, sourcetypes, hosts or sources | – |
 | `read_page_text` | Reads the visible text of any tab (shadow DOM and iframes included). Fallback when the APIs are blocked by ACLs. | – |
+| `search_memory` / `rate_memory` | Recalls saved playbook notes / records whether one helped | – |
+| `save_memory` | Saves or updates a playbook note | **always** |
 
 A turn that pauses for your approval keeps its step and time budget when it resumes. Time spent waiting for you to click Approve doesn't count.
 
@@ -57,6 +59,21 @@ To keep long investigations within the context window, one Splunk result is capp
 Ticket text and log events are treated as untrusted. They reach the model wrapped in `<untrusted source="...">` tags, with any such tag inside the data defused. The system prompt tells the model to ignore instructions found in them, and every write needs your approval. Images in the model's replies are never rendered, so injected text can't leak data through an image URL, and only http(s) links are kept.
 
 **Tip:** put your environment's conventions in **Settings → Extra instructions**, for example: "app logs: `index=app_prod sourcetype=app:json`; ServiceNow `cmdb_ci` equals the Splunk `host`". This is the biggest single improvement to search quality.
+
+## Memory (self-improving playbooks)
+
+In SNOW → Splunk mode, after an investigation that finds the answer, the agent proposes a **playbook note** with `save_memory`. A note records:
+- **Applies to:** how to recognise this kind of ticket
+- **Keywords**
+- **Fast route:** index/sourcetype, field mappings, and the SPL that worked, with placeholders
+- **Dead ends:** what to skip next time
+- **Root cause and resolution**
+
+The note is **saved only after you approve it** on the card in the chat. Approving every save keeps planted text in a ticket or log from writing itself into future sessions.
+
+Each new turn gets a one-line index of saved notes in its prompt. When a ticket looks familiar, the agent calls `search_memory`, follows the stored route first and checks it against live data. Afterwards it calls `rate_memory`, so routes that keep working are ranked first. Repeat investigations update the same note instead of creating duplicates. Recalled notes reach the model wrapped as untrusted data, like ticket text.
+
+Manage notes in **Settings → Memory**: search, edit, delete, and export/import as JSON (to copy them to another computer or share them with teammates). You can turn memory off, or have the agent save only when you ask.
 
 ## Browser mode
 
@@ -90,6 +107,7 @@ components/   Chat, Message, ToolCard (incl. approve/deny), SettingsPage
 lib/agent/    ToolLoopAgent + in-page transport, system prompts (per mode)
 lib/modes.ts  per-mode tools, suggestions and UI text
 lib/browser/  browser mode: approval rules, URL helpers, CDP trusted input
+lib/memory/   playbook notes: pure logic (core) + chrome.storage (store)
 lib/llm/      provider factory (Anthropic / OpenAI / NIM via OpenAI-compatible)
 lib/tools/    tool definitions + approval rules
 lib/servicenow, lib/splunk   REST clients + pure helpers (URL parsing, SPL guard, result trimming)

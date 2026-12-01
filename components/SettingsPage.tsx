@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { originToPattern } from '@/lib/match';
+import MemoryManager from './MemoryManager';
 import {
   DEFAULT_SETTINGS,
   loadSettings,
@@ -295,6 +296,24 @@ export default function SettingsPage() {
         </Row>
       </section>
 
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Memory</h2>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={s.memoryEnabled} onChange={(e) => setS({ ...s, memoryEnabled: e.target.checked })} />
+          Use saved playbook notes in investigations
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={s.memoryAutoOffer}
+            disabled={!s.memoryEnabled}
+            onChange={(e) => setS({ ...s, memoryAutoOffer: e.target.checked })}
+          />
+          Offer to save a note after each successful investigation (you always approve before it's saved)
+        </label>
+        <p className="text-xs text-zinc-500">These two switches are saved with the Save button below. Note edits save right away.</p>
+      </section>
+
       <div className="flex items-center gap-3">
         <button className="btn btn-primary px-4 py-1.5 text-sm" onClick={save}>
           Save &amp; grant access
@@ -309,6 +328,11 @@ export default function SettingsPage() {
             <span className={ok ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}>{ok ? '✓' : '✗'}</span> {o}
           </div>
         ))}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">Saved playbook notes</h2>
+        <MemoryManager />
       </section>
     </div>
   );
