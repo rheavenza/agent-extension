@@ -223,7 +223,8 @@ export function buildTools(s: Settings) {
       description:
         'Run an SPL search through the user\'s open Splunk tab and return the results (capped). ' +
         'Times can be Splunk modifiers (-24h, -15m@m, @d, now), epoch seconds, ISO 8601 with timezone, or "YYYY-MM-DD HH:MM:SS" (treated as UTC). ' +
-        'Always set index= and a tight time range. Use stats/table/fields to keep results small. Commands that write or run code (delete, collect, outputlookup, sendemail, map, rest, script, savedsearch, ...) and search macros the user has not marked as trusted need user approval.',
+        'Always set index= and a tight time range. Use stats/table/fields to keep results small. ' +
+        'For raw events, extracted fields whose value is already in _raw are left out (listed in fieldsInRaw), and events repeating the same message are grouped into "patterns" (count, first/last time, hosts) with a couple of examples each. Commands that write or run code (delete, collect, outputlookup, sendemail, map, rest, script, savedsearch, ...) and search macros the user has not marked as trusted need user approval.',
       inputSchema: z.object({
         spl: z.string().describe('SPL query; a leading "search" is added if missing'),
         earliest: z.string().optional().describe('Default -24h'),
@@ -254,13 +255,17 @@ export function buildTools(s: Settings) {
         sid: z.string().min(1).describe('The sid returned by splunk_search'),
         offset: z.number().int().min(0).optional().describe('First row to return. Default 0'),
         count: z.number().int().min(1).max(200).optional().describe('Default 50'),
-        fields: z.array(z.string()).optional().describe('Only return these fields'),
+        fields: z.array(z.string()).optional().describe('Only return these fields (kept even when their value is in _raw)'),
+        group: z
+          .boolean()
+          .optional()
+          .describe('Default true: raw events repeating the same message are grouped into "patterns" with a couple of examples each. false returns every row'),
         tabId: tabIdSchema,
       }),
-      execute: async ({ sid, offset = 0, count = 50, fields, tabId }) => {
+      execute: async ({ sid, offset = 0, count = 50, fields, group, tabId }) => {
         const tab = await resolveTab(s, 'splunk', tabId);
         const target = splunkTargetFromTab(tab, s.splunkDefaultApp);
-        return getResults(target, { sid, offset, count, fields });
+        return getResults(target, { sid, offset, count, fields, group });
       },
     }),
 

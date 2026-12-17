@@ -20,9 +20,24 @@ const user = { role: 'user', content: 'go' };
 const valueOf = (msg: any) => msg.content[0].output.value;
 
 describe('pruneToolResults', () => {
-  it('leaves the history alone when there are only a few results', () => {
-    const msgs = [user, searchResult('a'), searchResult('b')];
+  it('leaves the history alone when there is only one result', () => {
+    const msgs = [user, searchResult('a')];
     expect(pruneToolResults(msgs)).toBe(msgs);
+  });
+
+  it('by default keeps only the newest large result in full', () => {
+    const msgs = [user, searchResult('a'), searchResult('b')];
+    const out = pruneToolResults(msgs);
+    expect(valueOf(out[1]).trimmed).toBe(true);
+    expect(valueOf(out[2]).results).toHaveLength(20);
+  });
+
+  it('keeps the top patterns of a trimmed raw-event result', () => {
+    const withPatterns = searchResult('p');
+    const v = valueOf(withPatterns);
+    v.patterns = Array.from({ length: 8 }, (_, i) => ({ pattern: `p${i}`, count: 10 - i }));
+    const out = pruneToolResults([user, withPatterns, searchResult('b')]);
+    expect(valueOf(out[1]).patterns.map((p: any) => p.pattern)).toEqual(['p0', 'p1', 'p2', 'p3', 'p4']);
   });
 
   it('trims older large results and keeps the most recent ones in full', () => {
@@ -111,8 +126,8 @@ describe('pruneToolResults inside a real agent loop', () => {
     const r = await agent.generate({ prompt: 'go' });
     expect(r.text).toBe('report');
     const last = prompts.at(-1)!;
-    // 5 results: the 2 oldest are trimmed, the 3 newest are full.
-    expect(last.match(/\\"trimmed\\":true/g)).toHaveLength(2);
+    // 5 results: the 4 oldest are trimmed, only the newest is full.
+    expect(last.match(/\\"trimmed\\":true/g)).toHaveLength(4);
     // Every result wrapped exactly once, even though prepareStep runs on every step.
     expect(last.match(/<untrusted source=\\"splunk_search\\">/g)).toHaveLength(5);
     expect(last.length).toBeLessThan(prompts.at(-2)!.length + 15_000);
