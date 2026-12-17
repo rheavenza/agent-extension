@@ -11,13 +11,16 @@ import {
 } from './spl';
 import {
   buildLocateSpl,
+  buildProfileSpl,
   buildScopeCheckSpl,
   cleanLocateQuery,
   diagnoseEmpty,
+  isKeyField,
   parseBaseScope,
   summarizeLocate,
   type EmptyDiagnosis,
   type LocateQuery,
+  type ProfileQuery,
 } from './navigate';
 
 export interface SplunkTarget {
@@ -405,4 +408,55 @@ export async function diagnoseEmptySearch(
     if ((e as Error)?.name === 'AbortError') throw e;
     return null;
   }
+}
+
+/**
+ * What a sourcetype's events look like: its real field names with coverage and top values, the
+ * fields that usually matter (level, status, error, IDs), and a couple of sample events. Samples
+ * the newest events in the window, so it is quick even on busy sourcetypes.
+ */
+export async function profileSourcetype(
+  t: SplunkTarget,
+  o: ProfileQuery & { earliest?: string; latest?: string; samples?: number; timeoutSec: number; signal?: AbortSignal },
+) {
+  const spl = buildProfileSpl(o);
+  const samples = o.samples ?? 2;
+  const res = await runSearch(t, {
+    spl,
+    earliest: o.earliest,
+    latest: o.latest,
+    maxResults: Math.max(1, samples),
+    timeoutSec: o.timeoutSec,
+    signal: o.signal,
+    unshaped: true,
+  });
+  const base = { sid: res.sid, search: res.search, earliest: res.earliest, latest: res.latest, viewUrl: res.viewUrl };
+  if (!res.resultCount) {
+    return {
+      ...base,
+      events_sampled: 0,
+      messages: [
+        ...res.messages,
+        'INFO: no events for this index and sourcetype in the window. Check the names with splunk_locate or splunk_metadata, or widen the time range.',
+      ],
+    };
+  }
+  const summary = await getFieldSummary(t, { sid: res.sid, topN: 5 });
+  const { event_count: _ec, fields, ...rest } = summary as any;
+  const names = Object.keys(fields ?? {});
+  const sampleRows = shapeResults(res.results as Array<Record<string, unknown>>, samples, { group: false }).rows.map((r: any) => ({
+    _time: r._time,
+    host: r.host,
+    source: r.source,
+    _raw: typeof r._raw === 'string' && r._raw.length > 800 ? r._raw.slice(0, 800) + ' …[truncated]' : r._raw,
+  }));
+  return {
+    ...base,
+    events_sampled: res.resultCount,
+    key_fields: names.filter(isKeyField),
+    fields,
+    samples: sampleRows.slice(0, samples),
+    messages: res.messages,
+    ...(rest.messages ? { summary_messages: rest.messages } : {}),
+  };
 }

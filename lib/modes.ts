@@ -30,6 +30,8 @@ export const INVESTIGATE_TOOLS = [
   'splunk_knowledge',
   'splunk_metadata',
   'splunk_locate',
+  'splunk_profile',
+  'splunk_searches_run',
   'search_memory',
   'save_memory',
   'rate_memory',

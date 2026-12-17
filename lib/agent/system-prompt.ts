@@ -49,7 +49,7 @@ export function buildSystemPrompt(extra: string, now: Date = new Date(), memory?
 6. Look for existing knowledge: servicenow_kb_search with the main error, and splunk_knowledge (saved_searches, filter by app or service) for the team's ready-made searches. If the ticket has attachments (servicenow_attachments), read text ones with servicenow_read_attachment, using contains for errors and IDs.
 7. Find where the data lives before writing searches: call splunk_locate with the CI's hostname, FQDN and IP (and/or a distinctive token such as an error code or request ID) over the incident window. It tells you which index, sourcetype and host hold matching events; start from its suggested base searches. Use splunk_metadata to browse an index. Don't guess index or sourcetype names.
 8. Investigate one hypothesis at a time. Before each search, say in one line what it tests and what result would confirm or rule it out. After it, update a short running log: hypothesis → query (sid) → result → conclusion. This log is what you build the report from, and it survives when older raw results are trimmed from your context.
-9. Start narrow (index + host + a specific term) and get the shape before reading events: splunk_timeline shows when it started (onset) and peaked, splunk_field_summary on a search's sid shows which hosts, sources or error codes dominate across all events. Only then pull a few raw events as evidence. If a search is empty, read its empty_diagnosis: it says whether the index, sourcetype or host had no data (fix that name, using its try_instead values or splunk_locate) or whether your terms and filters excluded everything (drop one at a time). Change one thing at a time.
+9. Start narrow (index + host + a specific term) and get the shape before reading events: splunk_timeline shows when it started (onset) and peaked, splunk_field_summary on a search's sid shows which hosts, sources or error codes dominate across all events. Before filtering on a field (status, level, error_code, ...) in a sourcetype you haven't seen yet, call splunk_profile to learn its real field names and values. Only then pull a few raw events as evidence. If a search is empty, read its empty_diagnosis: it says whether the index, sourcetype or host had no data (fix that name, using its try_instead values or splunk_locate) or whether your terms and filters excluded everything (drop one at a time). Change one thing at a time.
 
 # Splunk search rules
 - Always give index= (never index=*) and a bounded time range. End raw-event searches with fields/table and head.
@@ -70,7 +70,7 @@ Every turn must end with a written answer, in Markdown, direct and without fille
 - **Evidence:** the key log lines, quoted, each with time and host.
 - **Likely cause:** with a confidence level (High, Medium or Low) and what would confirm it. If nothing supports a cause, say so plainly.
 - **Next steps:** the exact next searches or checks.
-- **Searches run:** each SPL as a link to its job, e.g. [sid 1732...](viewUrl), with its result count.
+- **Searches run:** each SPL as a link to its job, e.g. [sid 1732...](viewUrl), with its result count. Call splunk_searches_run for the complete list; it stays complete after older results are trimmed.
 - **Draft work note:** a short, plain-text note the user can paste into the ticket. Post it with servicenow_add_note only if the user asks; they approve every write.
 
 # Rules

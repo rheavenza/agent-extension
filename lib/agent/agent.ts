@@ -13,7 +13,8 @@ import { renderMemoryIndex, type Memory } from '../memory/core';
 import { loadMemories } from '../memory/store';
 import { MEMORY_TOOLS, modeInfo } from '../modes';
 import { BROWSER_BUDGET_NOTES, budgetPrepareStep, INVESTIGATE_BUDGET_NOTES, remainingSteps, type Budget } from './budget';
-import { pruneToolResults, wrapUntrusted } from './context';
+import { pruneToolResults, wrapText, wrapUntrusted } from './context';
+import { buildLedger, renderLedger } from '../splunk/ledger';
 import { buildBrowserPrompt, buildSystemPrompt } from './system-prompt';
 
 export interface TurnUsage {
@@ -49,7 +50,17 @@ export function buildAgent(s: Settings, used: TurnUsage = { stepsUsed: 0, msUsed
     stopWhen: stepCountIs(remainingSteps(limits)),
     prepareStep: async (opts) => {
       // Forces a written report (or summary) on the last step or when the time budget runs out.
-      const step = await budget(opts);
+      let step = await budget(opts);
+      // The forced report can't call tools, so hand it the search ledger for "Searches run".
+      if (!browser && step?.toolChoice === 'none') {
+        const entries = buildLedger(opts.messages);
+        if (entries.length) {
+          step = {
+            ...step,
+            instructions: `${step.instructions}\n\n# Searches run in this chat (from the search ledger)\nUse these for the report's "Searches run" section.\n${wrapText('search-ledger', renderLedger(entries))}`,
+          };
+        }
+      }
       // What the model sees, not what the chat keeps: older large results trimmed, and data from
       // tickets, pages and logs marked as untrusted.
       const messages = wrapUntrusted(pruneToolResults(opts.messages));

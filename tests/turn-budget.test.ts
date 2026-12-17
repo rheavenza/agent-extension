@@ -3,7 +3,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { budgetPrepareStep, WRAP_UP_NOTE } from '../lib/agent/budget';
 
-const seen = vi.hoisted(() => ({ toolChoices: [] as Array<string | undefined> }));
+const seen = vi.hoisted(() => ({ toolChoices: [] as Array<string | undefined>, system: '' }));
 
 vi.mock('../lib/llm/providers', () => ({
   providerOptions: () => undefined,
@@ -15,6 +15,7 @@ vi.mock('../lib/llm/providers', () => ({
     return new MockLanguageModelV4({
       doStream: async (opts: any) => {
         seen.toolChoices.push(opts.toolChoice?.type);
+        seen.system = opts.prompt.filter((m: any) => m.role === 'system').map((m: any) => m.content).join('\n');
         const n = seen.toolChoices.length;
         const chunks: any[] = [{ type: 'stream-start', warnings: [] }];
         if (opts.toolChoice?.type === 'none') {
@@ -88,6 +89,33 @@ describe('budget across approval pauses', () => {
     expect(seen.toolChoices.at(-1)).toBe('none');
     expect(seen.toolChoices).toHaveLength(3);
     expect(a.parts.some((p) => p.type === 'text' && p.text === 'Report.')).toBe(true);
+  });
+
+  it('hands the forced report the search ledger', async () => {
+    const t = new LocalAgentTransport(() => ({ ...DEFAULT_SETTINGS, maxSteps: 1 }));
+    const earlier: UIMessage = {
+      id: 'a0',
+      role: 'assistant',
+      parts: [
+        {
+          type: 'tool-splunk_search',
+          toolCallId: 's1',
+          state: 'output-available',
+          input: { spl: 'index=app error' },
+          output: { sid: 'S9', search: 'search index=app error', resultCount: 3, viewUrl: 'https://splunk.test/S9' },
+        } as any,
+        { type: 'text', text: 'Found 3.' },
+      ],
+    };
+    const msgs: UIMessage[] = [
+      { id: 'u0', role: 'user', parts: [{ type: 'text', text: 'go' }] },
+      earlier,
+      { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'report' }] },
+    ];
+    await send(t, msgs);
+    expect(seen.toolChoices).toEqual(['none']);
+    expect(seen.system).toContain('# Searches run in this chat');
+    expect(seen.system).toContain('[sid S9](https://splunk.test/S9) — 3 results');
   });
 
   it('starts a fresh budget on a new user message', () => {
