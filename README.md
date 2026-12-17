@@ -15,7 +15,7 @@ pnpm build            # → .output/chrome-mv3   (pnpm build:edge for Edge)
 ```
 
 Each build is stamped with the `package.json` version, the short git commit (`-dirty` if there were
-uncommitted changes) and the build time. You can see it at the bottom of a new chat in the side panel,
+uncommitted changes) and the build time. You can see it next to the Send button in the side panel,
 at the top of the Settings page, and next to the version on `chrome://extensions`. Bump `version` in
 `package.json` when you cut a release.
 

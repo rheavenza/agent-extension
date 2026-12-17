@@ -135,9 +135,6 @@ export default function Chat({
                 {s}
               </button>
             ))}
-            <p className="pt-4 text-[11px] text-zinc-400" title={formatBuildDetails()} data-testid="build-version">
-              {formatBuildLabel()}
-            </p>
           </div>
         )}
         {messages.map((m) => (
@@ -186,7 +183,14 @@ export default function Chat({
             }
           }}
         />
-        <div className="mt-1 flex justify-end gap-2">
+        <div className="mt-1 flex items-center justify-end gap-2">
+          <span
+            className="mr-auto select-text truncate text-[11px] text-zinc-400"
+            title={formatBuildDetails()}
+            data-testid="build-version"
+          >
+            {formatBuildLabel()}
+          </span>
           {busy ? (
             <button type="button" className="btn btn-danger" onClick={() => stop()}>
               Stop
