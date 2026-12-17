@@ -74,8 +74,10 @@ async function send(text: string) {
 }
 
 describe('Chat UI', () => {
-  it('shows the build version on an empty chat', () => {
-    render(<StrictMode><Chat chat={{ id: 'c', messages: [] }} settings={DEFAULT_SETTINGS} onNewChat={() => {}} /></StrictMode>);
+  it('always shows the build version, even with messages', () => {
+    const chat = { id: 'c', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'earlier' }] }] } as any;
+    render(<StrictMode><Chat chat={chat} settings={DEFAULT_SETTINGS} onNewChat={() => {}} /></StrictMode>);
+    expect(screen.getByText('earlier')).toBeTruthy();
     expect(screen.getByTestId('build-version').textContent).toBe('v0.0.0-dev · unknown');
   });
 
