@@ -69,9 +69,9 @@ In SNOW → Splunk mode, after an investigation that finds the answer, the agent
 - **Dead ends:** what to skip next time
 - **Root cause and resolution**
 
-The note is **saved only after you approve it** on the card in the chat. Approving every save keeps planted text in a ticket or log from writing itself into future sessions.
+The note is **saved only after you approve it** on the card in the chat. Approving every save keeps planted text in a ticket or log from writing itself into future sessions. If a save would replace a note you already have (same id or same title), the card says so and shows the current fast route.
 
-Each new turn gets a one-line index of saved notes in its prompt. When a ticket looks familiar, the agent calls `search_memory`, follows the stored route first and checks it against live data. Afterwards it calls `rate_memory`, so routes that keep working are ranked first. Repeat investigations update the same note instead of creating duplicates. Recalled notes reach the model wrapped as untrusted data, like ticket text.
+Each new turn gets a one-line index of saved notes in its prompt. When a ticket looks familiar, the agent calls `search_memory`, follows the stored route first and checks it against live data. Afterwards it calls `rate_memory`, so routes that keep working are ranked first. Repeat investigations update the same note instead of creating duplicates. Recalled notes, and the index in the prompt, reach the model wrapped as untrusted data, like ticket text.
 
 Manage notes in **Settings → Memory**: search, edit, delete, and export/import as JSON (to copy them to another computer or share them with teammates). You can turn memory off, or have the agent save only when you ask.
 

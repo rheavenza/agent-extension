@@ -54,16 +54,26 @@ export function newMemoryId(): string {
  * Insert or update a note. Updates the note with draft.id, or failing that one with the same title
  * (case-insensitive), so repeat investigations refine a single playbook instead of piling up duplicates.
  */
+/**
+ * Which stored note a save would overwrite: the one with draft.id, or failing that one with the same
+ * title. The approval card uses this to tell the user a save replaces an existing note.
+ * Returns -1 for a new note; throws for an id that doesn't exist.
+ */
+export function findUpsertTarget(all: Memory[], draft: Pick<MemoryDraft, 'id' | 'title'>): number {
+  const idx = draft.id
+    ? all.findIndex((m) => m.id === draft.id)
+    : all.findIndex((m) => m.title.trim().toLowerCase() === String(draft.title ?? '').trim().toLowerCase());
+  if (draft.id && idx < 0) throw new Error(`No memory with id ${draft.id}. Omit id to create a new note.`);
+  return idx;
+}
+
 export function upsertMemory(
   all: Memory[],
   draft: MemoryDraft,
   now = new Date().toISOString(),
   genId = newMemoryId,
 ): { memories: Memory[]; memory: Memory; created: boolean } {
-  const idx = draft.id
-    ? all.findIndex((m) => m.id === draft.id)
-    : all.findIndex((m) => m.title.trim().toLowerCase() === draft.title.trim().toLowerCase());
-  if (draft.id && idx < 0) throw new Error(`No memory with id ${draft.id}. Omit id to create a new note.`);
+  const idx = findUpsertTarget(all, draft);
 
   const tickets = draft.sourceTicket ? [draft.sourceTicket.trim().toUpperCase()] : [];
   if (idx >= 0) {
@@ -153,20 +163,32 @@ export function renderMemoryIndex(all: Memory[], maxEntries = 60, maxChars = 800
   return lines.join('\n') + (hidden > 0 ? `\n- …and ${hidden} more (use search_memory)` : '');
 }
 
-/** Merge imported notes: same id → keep whichever was updated last. */
-export function mergeImported(existing: Memory[], incoming: Memory[]): { memories: Memory[]; added: number; updated: number } {
+/**
+ * Merge imported notes: same id → keep whichever was updated last. New notes past MAX_MEMORIES are
+ * skipped (and counted) rather than silently dropped.
+ */
+export function mergeImported(
+  existing: Memory[],
+  incoming: Memory[],
+): { memories: Memory[]; added: number; updated: number; skipped: number } {
   const byId = new Map(existing.map((m) => [m.id, m]));
-  let added = 0;
+  const addedIds = new Set<string>();
   let updated = 0;
+  let skipped = 0;
   for (const m of incoming) {
     const prev = byId.get(m.id);
     if (!prev) {
+      if (byId.size >= MAX_MEMORIES) {
+        skipped++;
+        continue;
+      }
       byId.set(m.id, m);
-      added++;
+      addedIds.add(m.id);
     } else if (m.updatedAt > prev.updatedAt) {
       byId.set(m.id, m);
-      updated++;
+      // A note repeated within the same file is still one added note.
+      if (!addedIds.has(m.id)) updated++;
     }
   }
-  return { memories: [...byId.values()].slice(0, MAX_MEMORIES), added, updated };
+  return { memories: [...byId.values()], added: addedIds.size, updated, skipped };
 }
