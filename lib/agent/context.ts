@@ -17,6 +17,7 @@ const PRUNABLE = new Set([
   'splunk_get_results',
   'splunk_timeline',
   'splunk_field_summary',
+  'splunk_profile',
   'splunk_knowledge',
   'read_page_text',
   'servicenow_read_attachment',
@@ -87,6 +88,16 @@ export function summarizeToolOutput(toolName: string, value: Json, sampleRows = 
         'Older field summary trimmed to the first 10 fields and their top 2 values. Call splunk_field_summary again for more.',
       );
     }
+    case 'splunk_profile': {
+      const { samples, fields, ...meta } = value;
+      const kept = Object.entries<Json>(fields ?? {})
+        .slice(0, 10)
+        .map(([k, f]) => [k, { ...f, top: (f.top ?? []).slice(0, 2) }]);
+      return trimmed(
+        { ...meta, fields: Object.fromEntries(kept) },
+        'Older profile trimmed to the first 10 fields and their top 2 values; samples dropped. Call splunk_profile again for more.',
+      );
+    }
     case 'splunk_knowledge':
       return trimmed(
         {
@@ -131,6 +142,8 @@ const UNTRUSTED = new Set([
   'splunk_knowledge',
   'splunk_metadata',
   'splunk_locate',
+  'splunk_profile',
+  'splunk_searches_run',
   'list_tabs',
   // Notes are written by the model from ticket and log text, so they are data too.
   'search_memory',
@@ -156,7 +169,7 @@ const WRAPPED = /^<untrusted source="([\w-]+)">\n([\s\S]*)\n<\/untrusted>$/;
  * A tool result's JSON value, whether it is still raw JSON or was already wrapped as untrusted
  * text by an earlier step (the SDK feeds each step's prepared messages into the next).
  */
-function readValue(output: any): { value: any; wrapped: boolean } | null {
+export function readToolValue(output: any): { value: any; wrapped: boolean } | null {
   if (output?.type === 'json') return { value: output.value, wrapped: false };
   if (output?.type === 'text') {
     const m = WRAPPED.exec(String(output.value));
@@ -186,7 +199,7 @@ export function pruneToolResults<M>(messages: M[], opts: PruneOptions = {}): M[]
   messages.forEach((msg: any, m) => {
     if (msg?.role !== 'tool' || !Array.isArray(msg.content)) return;
     msg.content.forEach((part: any, p: number) => {
-      if (part?.type === 'tool-result' && PRUNABLE.has(part.toolName) && readValue(part.output)) {
+      if (part?.type === 'tool-result' && PRUNABLE.has(part.toolName) && readToolValue(part.output)) {
         found.push({ m, p });
       }
     });
@@ -198,7 +211,7 @@ export function pruneToolResults<M>(messages: M[], opts: PruneOptions = {}): M[]
   for (const { m, p } of old) {
     const msg = (out ?? messages)[m] as any;
     const part = msg.content[p];
-    const { value, wrapped } = readValue(part.output)!;
+    const { value, wrapped } = readToolValue(part.output)!;
     if (!value || typeof value !== 'object' || value.trimmed) continue;
     if (JSON.stringify(value).length < minChars) continue;
     out ??= [...messages];

@@ -256,3 +256,27 @@ export function largeResultHint(o: { sid: string; eventCount: number; returned: 
     'use splunk_timeline to find the onset, or add stats/top to the search.'
   );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Sourcetype profile
+
+/** Field names that usually carry the signal in an investigation. */
+const KEY_FIELD = /(^|[_.])(level|log_?level|severity|status|status_?code|code|error|err|exception|message|msg|reason|user|uid|request_?id|trace_?id|span_?id|correlation_?id|txn|transaction_?id|session_?id|uri|url|path|action|result|component|logger|class|thread)$/i;
+
+export function isKeyField(name: string): boolean {
+  return KEY_FIELD.test(name);
+}
+
+export interface ProfileQuery {
+  index: string;
+  sourcetype: string;
+  host?: string;
+}
+
+/** The raw-event search a profile samples: newest events of one index and sourcetype (and host). */
+export function buildProfileSpl(o: ProfileQuery, sample = 1000): string {
+  for (const v of [o.index, o.sourcetype, o.host].filter((x): x is string => x != null)) {
+    if (!isSafeSplValue(v.replace(/\*/g, 'x'))) throw new Error(`${JSON.stringify(v)} is not a valid index, sourcetype or host name.`);
+  }
+  return `search index=${q(o.index)} sourcetype=${q(o.sourcetype)}${o.host ? ` host=${q(o.host)}` : ''} | head ${sample}`;
+}

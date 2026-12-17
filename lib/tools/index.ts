@@ -23,12 +23,14 @@ import {
   getResults,
   listKnowledge,
   locateData,
+  profileSourcetype,
   runSearch,
   showJobInTab,
   splunkTargetFromTab,
   validateSpl,
 } from '../splunk/client';
 import { analyzeTimeline, hasTransformingCommand, isSafeFieldName } from '../splunk/insights';
+import { buildLedger, findEarlierSearch, renderLedger } from '../splunk/ledger';
 import { largeResultHint } from '../splunk/navigate';
 import { splApprovalReasons } from '../splunk/spl';
 import { DEFAULT_SETTINGS } from '../settings';
@@ -228,6 +230,7 @@ export function buildTools(s: Settings) {
         'Times can be Splunk modifiers (-24h, -15m@m, @d, now), epoch seconds, ISO 8601 with timezone, or "YYYY-MM-DD HH:MM:SS" (treated as UTC). ' +
         'Always set index= and a tight time range. Use stats/table/fields to keep results small. ' +
         'For raw events, extracted fields whose value is already in _raw are left out (listed in fieldsInRaw), and events repeating the same message are grouped into "patterns" (count, first/last time, hosts) with a couple of examples each. Commands that write or run code (delete, collect, outputlookup, sendemail, map, rest, script, savedsearch, ...) and search macros the user has not marked as trusted need user approval. ' +
+        'Running the exact same SPL and time range again returns the earlier job\'s results (reused: true) instead of a new search. ' +
         'When a search returns nothing, empty_diagnosis says whether the index, the sourcetype, the host or your terms and filters were the reason.',
       inputSchema: z.object({
         spl: z.string().describe('SPL query; a leading "search" is added if missing'),
@@ -236,9 +239,32 @@ export function buildTools(s: Settings) {
         maxResults: z.number().int().min(1).max(500).optional(),
         tabId: tabIdSchema,
       }),
-      execute: async ({ spl, earliest, latest, maxResults, tabId }, { abortSignal }) => {
+      execute: async ({ spl, earliest, latest, maxResults, tabId }, { abortSignal, messages }) => {
         const tab = await resolveTab(s, 'splunk', tabId);
         const target = splunkTargetFromTab(tab, s.splunkDefaultApp);
+        // The same SPL over the same window already ran in this chat: read its job instead of
+        // spending a search (and a slot of the user's concurrent-search quota) on it again.
+        const earlier = findEarlierSearch(messages ?? [], spl, earliest, latest);
+        if (earlier?.sid) {
+          const again = await getResults(target, { sid: earlier.sid, offset: 0, count: maxResults ?? s.splunkMaxResults }).catch(
+            () => null,
+          );
+          if (again) {
+            return {
+              tabId: tab.id,
+              reused: true,
+              search: earlier.search,
+              earliest: earlier.earliest,
+              latest: earlier.latest,
+              viewUrl: earlier.viewUrl,
+              ...again,
+              messages: [
+                `INFO: this exact search already ran in this chat (search #${earlier.n}, sid ${earlier.sid}), so its results were read again instead of running it twice. To learn something new, change the search or the time range.`,
+                ...again.messages,
+              ],
+            };
+          }
+        }
         const res = await runSearch(target, {
           spl,
           earliest,
@@ -410,6 +436,44 @@ export function buildTools(s: Settings) {
           timeoutSec: s.splunkSearchTimeoutSec,
           signal: abortSignal,
         });
+      },
+    }),
+
+    splunk_profile: tool({
+      description:
+        "See what one sourcetype's events really look like before filtering on fields: samples its newest events in the window (up to 1000) and returns the field names Splunk extracts, with coverage and top values, the fields that usually matter (level, status, error, IDs, user), and a couple of raw sample events. " +
+        'Use it when you are about to filter on a field (status, level, error_code, ...) and have not seen the sourcetype yet: field names and values often differ from what you would guess.',
+      inputSchema: z.object({
+        index: z.string().min(1),
+        sourcetype: z.string().min(1),
+        host: z.string().optional().describe('Only this host (wildcards allowed)'),
+        earliest: z.string().optional().describe('Default -24h'),
+        latest: z.string().optional().describe('Default now'),
+        samples: z.number().int().min(0).max(5).optional().describe('Raw sample events to include. Default 2'),
+        tabId: tabIdSchema,
+      }),
+      execute: async ({ index, sourcetype, host, earliest, latest, samples, tabId }, { abortSignal }) => {
+        const tab = await resolveTab(s, 'splunk', tabId);
+        return profileSourcetype(splunkTargetFromTab(tab, s.splunkDefaultApp), {
+          index,
+          sourcetype,
+          host,
+          earliest,
+          latest,
+          samples,
+          timeoutSec: s.splunkSearchTimeoutSec,
+          signal: abortSignal,
+        });
+      },
+    }),
+
+    splunk_searches_run: tool({
+      description:
+        'The ledger of every Splunk search run in this chat (search, locate, timeline, profile), in order: the SPL, time range, result count, outcome and a link to each job. Built from the chat history, so it is complete even after older results were trimmed. Use it to write the "Searches run" section of the report and to check what you already tried. It runs nothing.',
+      inputSchema: z.object({}),
+      execute: async (_input, { messages }) => {
+        const entries = buildLedger(messages ?? []);
+        return { count: entries.length, markdown: renderLedger(entries) };
       },
     }),
 
