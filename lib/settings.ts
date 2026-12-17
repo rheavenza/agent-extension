@@ -29,6 +29,10 @@ export interface Settings {
   splunkSyncTab: boolean;
   /** Browser mode: fall back to trusted input through chrome.debugger when a page ignores synthetic events. */
   browserTrustedInput: boolean;
+  /** Let the agent recall saved playbook notes and propose new ones (SNOW → Splunk mode). */
+  memoryEnabled: boolean;
+  /** Offer to save a note after each successful investigation (otherwise only when asked). */
+  memoryAutoOffer: boolean;
   maxSteps: number;
   /** Wall-clock budget per turn; when it runs out the agent must report what it has. */
   maxMinutes: number;
@@ -59,6 +63,8 @@ export const DEFAULT_SETTINGS: Settings = {
   splunkSearchTimeoutSec: 120,
   splunkSyncTab: true,
   browserTrustedInput: false,
+  memoryEnabled: true,
+  memoryAutoOffer: true,
   maxSteps: 25,
   maxMinutes: 8,
   extraInstructions: '',

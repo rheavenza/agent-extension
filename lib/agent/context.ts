@@ -124,6 +124,10 @@ const UNTRUSTED = new Set([
   'splunk_knowledge',
   'splunk_metadata',
   'list_tabs',
+  // Notes are written by the model from ticket and log text, so they are data too.
+  'search_memory',
+  'save_memory',
+  'rate_memory',
   // Browser mode: every result carries page titles, URLs, labels or text written by the site.
   'browser_tabs',
   'browser_snapshot',
@@ -158,7 +162,8 @@ function readValue(output: any): { value: any; wrapped: boolean } | null {
   return null;
 }
 
-const wrapText = (toolName: string, body: string) =>
+/** Wraps text as untrusted data, defusing any untrusted tag inside it. */
+export const wrapText = (toolName: string, body: string) =>
   `<untrusted source="${toolName}">\n${body.replace(TAG, '[tag removed]')}\n</untrusted>`;
 
 /**

@@ -29,7 +29,12 @@ export const INVESTIGATE_TOOLS = [
   'splunk_validate_spl',
   'splunk_knowledge',
   'splunk_metadata',
+  'search_memory',
+  'save_memory',
+  'rate_memory',
 ] as const;
+
+export const MEMORY_TOOLS = ['search_memory', 'save_memory', 'rate_memory'] as const;
 
 export const BROWSER_TOOLS = [
   'browser_tabs',

@@ -9,7 +9,9 @@ import {
 import { createModel, providerOptions } from '../llm/providers';
 import type { Settings } from '../settings';
 import { buildToolApproval, buildTools } from '../tools';
-import { modeInfo } from '../modes';
+import { renderMemoryIndex, type Memory } from '../memory/core';
+import { loadMemories } from '../memory/store';
+import { MEMORY_TOOLS, modeInfo } from '../modes';
 import { BROWSER_BUDGET_NOTES, budgetPrepareStep, INVESTIGATE_BUDGET_NOTES, remainingSteps, type Budget } from './budget';
 import { pruneToolResults, wrapUntrusted } from './context';
 import { buildBrowserPrompt, buildSystemPrompt } from './system-prompt';
@@ -19,13 +21,18 @@ export interface TurnUsage {
   msUsed: number;
 }
 
-export function buildAgent(s: Settings, used: TurnUsage = { stepsUsed: 0, msUsed: 0 }) {
+export function buildAgent(s: Settings, used: TurnUsage = { stepsUsed: 0, msUsed: 0 }, memories: Memory[] = []) {
   const browser = s.mode === 'browser';
-  const instructions = browser ? buildBrowserPrompt(s.extraInstructions) : buildSystemPrompt(s.extraInstructions);
+  const memory = { enabled: s.memoryEnabled, autoOffer: s.memoryAutoOffer, index: s.memoryEnabled ? renderMemoryIndex(memories) : '' };
+  const instructions = browser
+    ? buildBrowserPrompt(s.extraInstructions)
+    : buildSystemPrompt(s.extraInstructions, new Date(), memory);
   // Every tool stays declared (old chats keep rendering, and providers accept the tool history);
   // the mode decides which ones the model may call.
   const tools = buildTools(s);
-  const activeTools = modeInfo(s.mode).tools as ReadonlyArray<keyof typeof tools & string>;
+  const activeTools = modeInfo(s.mode).tools.filter(
+    (n) => s.memoryEnabled || !(MEMORY_TOOLS as readonly string[]).includes(n),
+  ) as ReadonlyArray<keyof typeof tools & string>;
   const limits: Budget = { maxSteps: s.maxSteps, maxMinutes: s.maxMinutes, ...used };
   const budget = budgetPrepareStep<typeof tools>(
     limits,
@@ -82,7 +89,10 @@ export class LocalAgentTransport implements ChatTransport<UIMessage> {
   async sendMessages(options: Parameters<ChatTransport<UIMessage>['sendMessages']>[0]) {
     const { continuing, stepsUsed } = turnProgress(options.messages);
     if (!continuing) this.msUsed = 0;
-    const agent = buildAgent(this.getSettings(), { stepsUsed, msUsed: this.msUsed });
+    const s = this.getSettings();
+    // Reloaded on every send, so notes saved earlier in this chat (or edited in Settings) are visible.
+    const memories = s.memoryEnabled && s.mode !== 'browser' ? await loadMemories().catch(() => []) : [];
+    const agent = buildAgent(s, { stepsUsed, msUsed: this.msUsed }, memories);
     const inner = new DirectChatTransport({
       agent,
       sendReasoning: true,

@@ -31,6 +31,7 @@ import { splApprovalReasons } from '../splunk/spl';
 import { DEFAULT_SETTINGS } from '../settings';
 import { listTabs, resolveTab, runInTab, tabsForAgent } from '../tabs';
 import { buildBrowserApproval, buildBrowserTools } from './browser';
+import { buildMemoryTools } from './memory';
 
 const tabIdSchema = z.number().int().optional().describe('Browser tab id from list_tabs. Omit to auto-pick.');
 
@@ -379,6 +380,7 @@ export function buildTools(s: Settings) {
     }),
 
     ...buildBrowserTools(s),
+    ...buildMemoryTools(),
   };
 }
 
@@ -394,6 +396,8 @@ export function buildToolApproval(s: Pick<Settings, 'splunkTrustedMacros'>) {
   };
   return {
     ...buildBrowserApproval(),
+    // Approving every save keeps text planted in a ticket or log from writing itself into future sessions.
+    save_memory: { type: 'user-approval', reason: 'Save this playbook note for future sessions?' } as const,
     servicenow_add_note: (input: { field?: 'work_notes' | 'comments'; table?: string }) =>
       ({
         type: 'user-approval',

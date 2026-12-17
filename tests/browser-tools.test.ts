@@ -197,4 +197,11 @@ describe('modes', () => {
     expect(model.toolNames[0].sort()).toEqual([...BROWSER_TOOLS].sort());
     expect(model.toolNames[1].sort()).toEqual([...INVESTIGATE_TOOLS].sort());
   });
+
+  it('hides the memory tools when memory is off', async () => {
+    model.toolNames = [];
+    await buildAgent({ ...DEFAULT_SETTINGS, memoryEnabled: false }).generate({ prompt: 'x' });
+    expect(model.toolNames[0]).not.toContain('save_memory');
+    expect(model.toolNames[0]).toContain('splunk_search');
+  });
 });
