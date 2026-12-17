@@ -1,7 +1,7 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { searchMemories } from '../memory/core';
-import { loadMemories, updateMemory, upsert } from '../memory/store';
+import { loadMemories, updateMemories, updateMemory, upsert } from '../memory/store';
 
 export function buildMemoryTools() {
   return {
@@ -14,7 +14,7 @@ export function buildMemoryTools() {
       }),
       execute: async ({ query, limit = 3 }) => {
         const hits = searchMemories(await loadMemories(), query, limit);
-        for (const h of hits) await updateMemory(h.memory.id, (m) => ({ ...m, uses: m.uses + 1 }));
+        if (hits.length) await updateMemories(hits.map((h) => h.memory.id), (m) => ({ ...m, uses: m.uses + 1 }));
         return hits.map(({ memory: m, score }) => ({
           id: m.id,
           score: Math.round(score * 10) / 10,

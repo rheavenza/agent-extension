@@ -162,7 +162,8 @@ function readValue(output: any): { value: any; wrapped: boolean } | null {
   return null;
 }
 
-const wrapText = (toolName: string, body: string) =>
+/** Wraps text as untrusted data, defusing any untrusted tag inside it. */
+export const wrapText = (toolName: string, body: string) =>
   `<untrusted source="${toolName}">\n${body.replace(TAG, '[tag removed]')}\n</untrusted>`;
 
 /**

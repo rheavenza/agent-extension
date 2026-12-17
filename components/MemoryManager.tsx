@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { z } from 'zod';
 import { searchMemories, type Memory } from '@/lib/memory/core';
 import {
   deleteMemory,
@@ -23,6 +24,7 @@ function MemoryItem({ m }: { m: Memory }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(m);
   const [kw, setKw] = useState(m.keywords.join(', '));
+  const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     if (!editing) {
       setDraft(m);
@@ -31,13 +33,19 @@ function MemoryItem({ m }: { m: Memory }) {
   }, [m, editing]);
 
   const save = async () => {
-    await updateMemory(m.id, (x) => ({
-      ...x,
-      ...draft,
-      keywords: kw.split(',').map((k) => k.trim()).filter(Boolean),
-      updatedAt: new Date().toISOString(),
-    }));
-    setEditing(false);
+    try {
+      await updateMemory(m.id, (x) => ({
+        ...x,
+        ...draft,
+        keywords: kw.split(',').map((k) => k.trim()).filter(Boolean),
+        updatedAt: new Date().toISOString(),
+      }));
+      setErr(null);
+      setEditing(false);
+    } catch (e) {
+      // e.g. an empty title or a field over its length limit: keep the edit open so nothing is lost.
+      setErr(e instanceof z.ZodError ? e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : (e as Error).message);
+    }
   };
 
   return (
@@ -70,11 +78,18 @@ function MemoryItem({ m }: { m: Memory }) {
               <span className="text-xs text-zinc-500">Keywords (comma-separated)</span>
               <input className="field" value={kw} onChange={(e) => setKw(e.target.value)} />
             </label>
+            {err && <div className="text-xs text-red-700 dark:text-red-300">Not saved: {err}</div>}
             <div className="flex gap-2">
               <button className="btn btn-primary" onClick={save}>
                 Save
               </button>
-              <button className="btn" onClick={() => setEditing(false)}>
+              <button
+                className="btn"
+                onClick={() => {
+                  setErr(null);
+                  setEditing(false);
+                }}
+              >
                 Cancel
               </button>
             </div>
@@ -141,7 +156,7 @@ export default function MemoryManager() {
   const doImport = async (file: File) => {
     try {
       const r = await importMemories(JSON.parse(await file.text()));
-      setMsg(`Imported: ${r.added} added, ${r.updated} updated.`);
+      setMsg(`Imported: ${r.added} added, ${r.updated} updated${r.skipped ? `, ${r.skipped} skipped because memory is full` : ''}.`);
     } catch (e) {
       setMsg(`Import failed: ${(e as Error).message}`);
     }

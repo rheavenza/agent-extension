@@ -1,5 +1,7 @@
 import type { ChatAddToolApproveResponseFunction } from 'ai';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { findUpsertTarget, type Memory } from '@/lib/memory/core';
+import { loadMemories } from '@/lib/memory/store';
 import { grantOriginFromReason } from '@/lib/browser/approval';
 import { originPattern } from '@/lib/browser/site';
 
@@ -54,7 +56,35 @@ const LABELS: Record<string, string> = {
   browser_wait: 'Wait',
 };
 
+/**
+ * What an approved save would overwrite. A save without an id still replaces a note with the same
+ * title, so the card has to say so: otherwise approving looks like adding a new note.
+ */
+function useUpsertTarget(note: any): { existing: Memory | null; error: string | null } {
+  const [state, setState] = useState<{ existing: Memory | null; error: string | null }>({ existing: null, error: null });
+  useEffect(() => {
+    if (!note) return;
+    let live = true;
+    loadMemories()
+      .then((all) => {
+        if (!live) return;
+        try {
+          const i = findUpsertTarget(all, note);
+          setState({ existing: i >= 0 ? all[i] : null, error: null });
+        } catch (e) {
+          setState({ existing: null, error: (e as Error).message });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [note?.id, note?.title]);
+  return state;
+}
+
 function MemoryPreview({ note }: { note: any }) {
+  const { existing, error } = useUpsertTarget(note);
   if (!note) return null;
   const row = (label: string, v?: string | string[]) =>
     v && (Array.isArray(v) ? v.length : v.trim()) ? (
@@ -65,10 +95,21 @@ function MemoryPreview({ note }: { note: any }) {
     ) : null;
   return (
     <div className="space-y-1.5 rounded border border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="font-medium">
-        {note.title}
-        {note.id && <span className="ml-1 font-normal text-zinc-500">(updates {note.id})</span>}
-      </div>
+      <div className="font-medium">{note.title}</div>
+      {existing && (
+        <div className="rounded bg-amber-100 px-1.5 py-1 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" data-testid="memory-replaces">
+          Replaces your saved note “{existing.title}”: its title, applies-to and fast route are overwritten
+          {note.deadEnds !== undefined || note.rootCause !== undefined || note.resolution !== undefined
+            ? ', and so are the other sections given here'
+            : ''}
+          . Keywords and source tickets are added.
+          <details className="mt-1">
+            <summary className="cursor-pointer">Current fast route</summary>
+            <div className="whitespace-pre-wrap break-words">{existing.fastRoute}</div>
+          </details>
+        </div>
+      )}
+      {error && <div className="text-red-700 dark:text-red-300">{error}</div>}
       {row('Applies to', note.appliesTo)}
       {row('Keywords', note.keywords)}
       {row('Fast route', note.fastRoute)}
