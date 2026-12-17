@@ -18,15 +18,18 @@ import { extractIndicators, suggestedWindow } from '../servicenow/indicators';
 import { numberToTable, parseSnowRecordUrl } from '../servicenow/url';
 import type { Settings } from '../settings';
 import {
+  diagnoseEmptySearch,
   getFieldSummary,
   getResults,
   listKnowledge,
+  locateData,
   runSearch,
   showJobInTab,
   splunkTargetFromTab,
   validateSpl,
 } from '../splunk/client';
 import { analyzeTimeline, hasTransformingCommand, isSafeFieldName } from '../splunk/insights';
+import { largeResultHint } from '../splunk/navigate';
 import { splApprovalReasons } from '../splunk/spl';
 import { DEFAULT_SETTINGS } from '../settings';
 import { listTabs, resolveTab, runInTab, tabsForAgent } from '../tabs';
@@ -224,7 +227,8 @@ export function buildTools(s: Settings) {
         'Run an SPL search through the user\'s open Splunk tab and return the results (capped). ' +
         'Times can be Splunk modifiers (-24h, -15m@m, @d, now), epoch seconds, ISO 8601 with timezone, or "YYYY-MM-DD HH:MM:SS" (treated as UTC). ' +
         'Always set index= and a tight time range. Use stats/table/fields to keep results small. ' +
-        'For raw events, extracted fields whose value is already in _raw are left out (listed in fieldsInRaw), and events repeating the same message are grouped into "patterns" (count, first/last time, hosts) with a couple of examples each. Commands that write or run code (delete, collect, outputlookup, sendemail, map, rest, script, savedsearch, ...) and search macros the user has not marked as trusted need user approval.',
+        'For raw events, extracted fields whose value is already in _raw are left out (listed in fieldsInRaw), and events repeating the same message are grouped into "patterns" (count, first/last time, hosts) with a couple of examples each. Commands that write or run code (delete, collect, outputlookup, sendemail, map, rest, script, savedsearch, ...) and search macros the user has not marked as trusted need user approval. ' +
+        'When a search returns nothing, empty_diagnosis says whether the index, the sourcetype, the host or your terms and filters were the reason.',
       inputSchema: z.object({
         spl: z.string().describe('SPL query; a leading "search" is added if missing'),
         earliest: z.string().optional().describe('Default -24h'),
@@ -244,7 +248,30 @@ export function buildTools(s: Settings) {
           signal: abortSignal,
         });
         const shownInTab = s.splunkSyncTab ? await showJobInTab(target, res.viewUrl).catch(() => undefined) : undefined;
-        return { tabId: tab.id, ...(shownInTab != null ? { shownInTab } : {}), ...res };
+        // An empty result says nothing about why: check which part of the scope has data.
+        const diagnosis =
+          res.resultCount === 0 && !res.partial
+            ? await diagnoseEmptySearch(target, {
+                spl,
+                earliest: res.earliest,
+                latest: res.latest,
+                timeoutSec: Math.min(30, s.splunkSearchTimeoutSec),
+                signal: abortSignal,
+              })
+            : null;
+        const hint = largeResultHint({
+          sid: res.sid,
+          eventCount: res.eventCount,
+          returned: res.returned,
+          transforming: hasTransformingCommand(spl) || spl.trim().startsWith('|'),
+        });
+        return {
+          tabId: tab.id,
+          ...(shownInTab != null ? { shownInTab } : {}),
+          ...res,
+          ...(hint ? { messages: [...res.messages, hint] } : {}),
+          ...(diagnosis ? { empty_diagnosis: diagnosis } : {}),
+        };
       },
     }),
 
@@ -352,6 +379,37 @@ export function buildTools(s: Settings) {
       execute: async ({ kind, filter, count, tabId }) => {
         const tab = await resolveTab(s, 'splunk', tabId);
         return listKnowledge(splunkTargetFromTab(tab, s.splunkDefaultApp), { kind, filter, count });
+      },
+    }),
+
+    splunk_locate: tool({
+      description:
+        'Find where data lives before writing searches: which index, sourcetype and host have events for some hosts and/or terms in a time window, across every index you can read, in one fast tstats search. ' +
+        "Pass the ticket's hosts (hostname, FQDN and IP from the CI: name variants such as the short name are tried for you) and/or single tokens such as an IP, request ID, error code or exception class. " +
+        'Hosts and terms are combined with AND. If nothing has the hosts in the host field (syslog relays, load balancers), they are searched as text. Returns rows ranked by count and suggested base searches.',
+      inputSchema: z.object({
+        hosts: z.array(z.string()).max(10).optional().describe('Host names, FQDNs or IPs'),
+        terms: z
+          .array(z.string())
+          .max(10)
+          .optional()
+          .describe('Single tokens without spaces: IP, ID, error code, exception class. Matched as TERM(); ORed'),
+        indexes: z.array(z.string()).max(20).optional().describe('Only look in these indexes. Default: all you can read'),
+        earliest: z.string().optional().describe('Default -24h'),
+        latest: z.string().optional().describe('Default now'),
+        tabId: tabIdSchema,
+      }),
+      execute: async ({ hosts, terms, indexes, earliest, latest, tabId }, { abortSignal }) => {
+        const tab = await resolveTab(s, 'splunk', tabId);
+        return locateData(splunkTargetFromTab(tab, s.splunkDefaultApp), {
+          hosts,
+          terms,
+          indexes,
+          earliest,
+          latest,
+          timeoutSec: s.splunkSearchTimeoutSec,
+          signal: abortSignal,
+        });
       },
     }),
 

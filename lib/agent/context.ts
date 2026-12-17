@@ -130,6 +130,7 @@ const UNTRUSTED = new Set([
   'splunk_validate_spl',
   'splunk_knowledge',
   'splunk_metadata',
+  'splunk_locate',
   'list_tabs',
   // Notes are written by the model from ticket and log text, so they are data too.
   'search_memory',
