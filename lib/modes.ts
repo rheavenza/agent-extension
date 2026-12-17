@@ -29,6 +29,7 @@ export const INVESTIGATE_TOOLS = [
   'splunk_validate_spl',
   'splunk_knowledge',
   'splunk_metadata',
+  'splunk_locate',
   'search_memory',
   'save_memory',
   'rate_memory',

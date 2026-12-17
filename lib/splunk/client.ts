@@ -9,6 +9,16 @@ import {
   shapeMessages,
   shapeResults,
 } from './spl';
+import {
+  buildLocateSpl,
+  buildScopeCheckSpl,
+  cleanLocateQuery,
+  diagnoseEmpty,
+  parseBaseScope,
+  summarizeLocate,
+  type EmptyDiagnosis,
+  type LocateQuery,
+} from './navigate';
 
 export interface SplunkTarget {
   tabId: number;
@@ -78,6 +88,8 @@ export interface SearchOptions {
   maxResults: number;
   timeoutSec: number;
   signal?: AbortSignal;
+  /** Return rows as Splunk sent them, without trimming or size budget. For tools that analyse rows in code. */
+  unshaped?: boolean;
 }
 
 /** Seconds of no polling after which Splunk cancels an unfinished job (covers a closed side panel). */
@@ -156,7 +168,9 @@ export async function runSearch(t: SplunkTarget, o: SearchOptions) {
     `search/jobs/${encodeURIComponent(sid)}/${endpoint}?output_mode=json&count=${o.maxResults}`,
   );
   const rows: Array<Record<string, unknown>> = r.results ?? [];
-  const { rows: results, droppedForSize, consumed: _consumed, ...shape } = shapeResults(rows, o.maxResults);
+  const { rows: results, droppedForSize, consumed: _consumed, ...shape } = o.unshaped
+    ? { rows, droppedForSize: 0, consumed: rows.length }
+    : shapeResults(rows, o.maxResults);
   const resultCount = Number(content.resultCount ?? rows.length);
   jobMessages.push(...shapeMessages({ droppedForSize, ...shape }));
 
@@ -323,4 +337,72 @@ export async function showJobInTab(t: SplunkTarget, viewUrl: string): Promise<nu
   });
   await setAgentTabId(created.id);
   return created.id;
+}
+
+/** Which index, sourcetype and host hold events for some hosts and terms, across every index. */
+export async function locateData(
+  t: SplunkTarget,
+  o: LocateQuery & { earliest?: string; latest?: string; timeoutSec: number; signal?: AbortSignal },
+) {
+  const clean = cleanLocateQuery(o);
+  const run = (q: typeof clean) =>
+    runSearch(t, {
+      spl: buildLocateSpl(q),
+      earliest: o.earliest,
+      latest: o.latest,
+      maxResults: 50,
+      timeoutSec: o.timeoutSec,
+      signal: o.signal,
+    });
+  let res = await run(clean);
+  let matchedBy: 'host_field' | 'raw_text' | 'terms' = clean.hosts.length && !clean.hostsAsTerms ? 'host_field' : clean.hosts.length ? 'raw_text' : 'terms';
+  const messages = [...res.messages];
+  // The host field often holds a relay or load balancer, not the CI: look for the name in the text too.
+  if (!res.results.length && clean.hosts.length && !clean.hostsAsTerms) {
+    messages.push('INFO: no events had these values in the host field, so the hosts were searched as text tokens.');
+    res = await run({ ...clean, hostsAsTerms: true });
+    matchedBy = 'raw_text';
+    messages.push(...res.messages);
+  }
+  return {
+    sid: res.sid,
+    search: res.search,
+    earliest: res.earliest,
+    latest: res.latest,
+    partial: res.partial,
+    viewUrl: res.viewUrl,
+    searched: { hosts: clean.hosts, terms: clean.terms, indexes: clean.indexes.length ? clean.indexes : 'all you can read' },
+    matchedBy,
+    ...summarizeLocate(res.results as Array<Record<string, unknown>>),
+    messages,
+  };
+}
+
+/**
+ * After a search came back empty: check which part of its scope (index, sourcetype, host) has
+ * data in the same window. Best effort: returns null when the search has no index= to check or
+ * the check itself fails.
+ */
+export async function diagnoseEmptySearch(
+  t: SplunkTarget,
+  o: { spl: string; earliest?: string; latest?: string; timeoutSec: number; signal?: AbortSignal },
+): Promise<EmptyDiagnosis | null> {
+  const scope = parseBaseScope(o.spl);
+  if (!scope) return null;
+  try {
+    const limit = 1000;
+    const res = await runSearch(t, {
+      spl: buildScopeCheckSpl(scope, limit),
+      earliest: o.earliest,
+      latest: o.latest,
+      maxResults: limit,
+      timeoutSec: o.timeoutSec,
+      signal: o.signal,
+      unshaped: true,
+    });
+    return diagnoseEmpty(scope, res.results as Array<Record<string, unknown>>, res.resultCount >= limit || res.partial);
+  } catch (e) {
+    if ((e as Error)?.name === 'AbortError') throw e;
+    return null;
+  }
 }
