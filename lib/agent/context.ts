@@ -2,8 +2,8 @@
  * Keeps the model's context small over long investigations.
  *
  * Every Splunk search can return tens of thousands of characters, and the whole history is sent
- * again on every step. Only the most recent results need to be read in full; older ones are cut
- * down to their metadata and a few sample rows. The model can page a still-live job back in with
+ * again on every step. Only the most recent large result is kept in full; older ones are cut
+ * down to their metadata, top patterns and a few sample rows. The model can page a still-live job back in with
  * splunk_get_results.
  *
  * This only changes what the model sees on each step (through prepareStep). The chat history the
@@ -100,8 +100,15 @@ export function summarizeToolOutput(toolName: string, value: Json, sampleRows = 
         'Older knowledge list trimmed: definitions were shortened. List again for full definitions.',
       );
     default: {
-      const { results, ...meta } = value;
-      return trimmed({ ...meta, results: Array.isArray(results) ? results.slice(0, sampleRows) : undefined }, NOTE);
+      const { results, patterns, ...meta } = value;
+      return trimmed(
+        {
+          ...meta,
+          ...(Array.isArray(patterns) ? { patterns: patterns.slice(0, 5) } : {}),
+          results: Array.isArray(results) ? results.slice(0, sampleRows) : undefined,
+        },
+        NOTE,
+      );
     }
   }
 }
@@ -171,7 +178,7 @@ export const wrapText = (toolName: string, body: string) =>
  * needs trimming. Messages are never mutated.
  */
 export function pruneToolResults<M>(messages: M[], opts: PruneOptions = {}): M[] {
-  const { keepRecent = 3, minChars = 4000, sampleRows = 3 } = opts;
+  const { keepRecent = 1, minChars = 2000, sampleRows = 3 } = opts;
 
   // Locate every prunable tool result, newest last.
   const found: Array<{ m: number; p: number }> = [];

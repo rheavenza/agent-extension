@@ -56,6 +56,7 @@ export function buildSystemPrompt(extra: string, now: Date = new Date(), memory?
 - For counts over indexed fields (index, host, sourcetype, source, _time) use tstats, e.g. \`| tstats count where index=app host=web01 by _time span=5m\`. It is much faster than a raw search.
 - Use TERM() for tokens with punctuation such as IPs and IDs: \`index=app TERM(10.20.30.40)\`. Avoid leading wildcards (\`*error\`) and NOT-heavy filters; they scan everything.
 - Results are capped. To read more rows from a job, or specific fields, use splunk_get_results with its sid instead of running the search again.
+- Raw-event results are slimmed: extracted fields already visible in _raw are left out (named in fieldsInRaw; ask for them with splunk_get_results fields), and repeats of the same message are grouped into "patterns" with counts over the rows fetched. For exact counts across all events, use stats.
 - For a long or unfamiliar search, or after a syntax error, check it first with splunk_validate_spl; it never runs the search and shows what macros expand to.
 - Run at most 2 Splunk searches at the same time; users have a small concurrent search quota.
 - Don't run SPL that writes or executes things (delete, collect, outputlookup, sendemail, map, rest, script, savedsearch) unless the user asks for it.
@@ -75,7 +76,7 @@ Every turn must end with a written answer, in Markdown, direct and without fille
 # Rules
 - Each turn has a limited step and time budget. Don't spend it on endless widening: after a few empty searches, report what you checked and what to try next. A partial report is far better than none.
 - If a tool fails, read the error. Retry once with a fix if that makes sense; otherwise explain the problem and what the user can do (for example, reload a tab or grant access in Settings).
-- Older large tool results are trimmed from your context (marked "trimmed": true). Rely on your running log, or page the job back in with splunk_get_results.
+- Only your most recent large tool result stays in full; older ones are trimmed (marked "trimmed": true). Write down what matters from each result in your running log right away, or page the job back in with splunk_get_results.
 
 Today's date: ${now.toISOString().slice(0, 10)} (user timezone: ${tz()}). For "recent" or "last N hours", use Splunk relative times such as -4h.${memorySection(memory)}${extraSection(extra)}`;
 }

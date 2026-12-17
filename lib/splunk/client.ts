@@ -2,12 +2,12 @@ import { splunkFetchInPage } from '../injected';
 import { runInTab } from '../tabs';
 import { compactFieldSummary, compactKnowledge, KNOWLEDGE_ENDPOINTS, type KnowledgeKind } from './insights';
 import {
-  compactResults,
-  fitRowsToBudget,
   normalizeSpl,
   normalizeSplunkTime,
   parseSplunkUrl,
   riskySplCommands,
+  shapeMessages,
+  shapeResults,
 } from './spl';
 
 export interface SplunkTarget {
@@ -156,13 +156,9 @@ export async function runSearch(t: SplunkTarget, o: SearchOptions) {
     `search/jobs/${encodeURIComponent(sid)}/${endpoint}?output_mode=json&count=${o.maxResults}`,
   );
   const rows: Array<Record<string, unknown>> = r.results ?? [];
-  const { rows: results, droppedForSize } = fitRowsToBudget(compactResults(rows, o.maxResults));
+  const { rows: results, droppedForSize, consumed: _consumed, ...shape } = shapeResults(rows, o.maxResults);
   const resultCount = Number(content.resultCount ?? rows.length);
-  if (droppedForSize > 0) {
-    jobMessages.push(
-      `INFO: ${droppedForSize} more rows were fetched but left out to stay within the size budget. Use stats/table/fields to return fewer or smaller rows, or splunk_get_results with an offset to page.`,
-    );
-  }
+  jobMessages.push(...shapeMessages({ droppedForSize, ...shape }));
 
   return {
     sid,
@@ -179,6 +175,7 @@ export async function runSearch(t: SplunkTarget, o: SearchOptions) {
     truncated: resultCount > results.length,
     fields: fieldNames(r.fields),
     messages: [...jobMessages, ...(r.messages ?? []).map((m: any) => `${m.type}: ${m.text}`)],
+    ...shape,
     results,
     viewUrl: `${t.origin}${t.base}/app/${encodeURIComponent(t.app)}/search?sid=${encodeURIComponent(sid)}`,
   };
@@ -193,7 +190,7 @@ function fieldNames(fields: unknown): string[] {
 /** Read more rows from an existing job without running the search again. */
 export async function getResults(
   t: SplunkTarget,
-  o: { sid: string; offset: number; count: number; fields?: string[] },
+  o: { sid: string; offset: number; count: number; fields?: string[]; group?: boolean },
 ) {
   const job = await call(t, `search/jobs/${encodeURIComponent(o.sid)}?output_mode=json`);
   const content = job.entry?.[0]?.content ?? {};
@@ -203,17 +200,22 @@ export async function getResults(
     t,
     `search/jobs/${encodeURIComponent(o.sid)}/${endpoint}?output_mode=json&offset=${o.offset}&count=${o.count}${fieldParams}`,
   );
-  const { rows: results, droppedForSize } = fitRowsToBudget(compactResults(r.results ?? [], o.count));
+  const fetched: Array<Record<string, unknown>> = r.results ?? [];
+  const { rows: results, droppedForSize, consumed, ...shape } = shapeResults(fetched, o.count, {
+    keepFields: o.fields,
+    group: o.group,
+  });
   const resultCount = Number(content.resultCount ?? 0);
   return {
     sid: o.sid,
     offset: o.offset,
     returned: results.length,
     resultCount,
-    nextOffset: o.offset + results.length < resultCount ? o.offset + results.length : null,
+    nextOffset: o.offset + consumed < resultCount ? o.offset + consumed : null,
     droppedForSize,
     fields: fieldNames(r.fields),
-    messages: (r.messages ?? []).map((m: any) => `${m.type}: ${m.text}`),
+    messages: [...shapeMessages({ droppedForSize, ...shape }), ...(r.messages ?? []).map((m: any) => `${m.type}: ${m.text}`)],
+    ...shape,
     results,
   };
 }
