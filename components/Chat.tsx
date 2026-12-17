@@ -5,6 +5,7 @@ import { LocalAgentTransport } from '@/lib/agent/agent';
 import { saveChat, type StoredChat } from '@/lib/chat-store';
 import { MODE_IDS, MODES, modeInfo } from '@/lib/modes';
 import { PROVIDER_LABELS, saveSettings, type AgentMode, type ProviderId, type Settings } from '@/lib/settings';
+import { formatBuildDetails, formatBuildLabel } from '@/lib/build-info';
 import ErrorBoundary from './ErrorBoundary';
 import Message from './Message';
 
@@ -103,7 +104,11 @@ export default function Chat({
           <button className="btn" onClick={onNewChat} disabled={busy} title="New chat">
             New
           </button>
-          <button className="btn" onClick={() => chrome.runtime.openOptionsPage()} title="Settings">
+          <button
+            className="btn"
+            onClick={() => chrome.runtime.openOptionsPage()}
+            title={`Settings (${formatBuildDetails()})`}
+          >
             Settings
           </button>
         </div>
@@ -130,6 +135,9 @@ export default function Chat({
                 {s}
               </button>
             ))}
+            <p className="pt-4 text-[11px] text-zinc-400" title={formatBuildDetails()} data-testid="build-version">
+              {formatBuildLabel()}
+            </p>
           </div>
         )}
         {messages.map((m) => (

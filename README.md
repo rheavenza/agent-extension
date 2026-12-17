@@ -14,6 +14,11 @@ pnpm install
 pnpm build            # → .output/chrome-mv3   (pnpm build:edge for Edge)
 ```
 
+Each build is stamped with the `package.json` version, the short git commit (`-dirty` if there were
+uncommitted changes) and the build time. You can see it at the bottom of a new chat in the side panel,
+at the top of the Settings page, and next to the version on `chrome://extensions`. Bump `version` in
+`package.json` when you cut a release.
+
 1. Go to `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
 2. Click **Load unpacked** and pick `.output/chrome-mv3`.
 3. The Settings page opens on first install. Set:
