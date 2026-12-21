@@ -4,7 +4,7 @@ import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mode = vi.hoisted(() => ({ value: 'text' as 'text' | 'nokey' | 'tool' }));
+const mode = vi.hoisted(() => ({ value: 'text' as 'text' | 'nokey' | 'tool' | 'failreport', calls: 0, prompts: [] as any[] }));
 
 vi.mock('../lib/llm/providers', () => ({
   providerOptions: () => undefined,
@@ -16,10 +16,14 @@ vi.mock('../lib/llm/providers', () => ({
     };
     let call = 0;
     return new MockLanguageModelV4({
-      doStream: async () => {
+      doStream: async (opts: any) => {
         call++;
+        mode.calls++;
+        mode.prompts.push(opts.prompt);
+        // failreport: a tool step, then the report step fails once, then works.
+        if (mode.value === 'failreport' && mode.calls === 2) throw new Error('Provider overloaded');
         const chunks: any[] = [{ type: 'stream-start', warnings: [] }];
-        if (mode.value === 'tool' && call === 1) {
+        if ((mode.value === 'tool' && call === 1) || (mode.value === 'failreport' && mode.calls === 1)) {
           chunks.push(
             { type: 'reasoning-start', id: 'r' },
             { type: 'reasoning-delta', id: 'r', delta: 'thinking' },
@@ -95,6 +99,43 @@ describe('Chat UI', () => {
     expect(screen.getByText('hi')).toBeTruthy();
     if (m === 'nokey') expect(screen.getByText(/No API key set/)).toBeTruthy();
     else expect(screen.getByText(/there/)).toBeTruthy();
+  });
+});
+
+describe('Retry after an error', () => {
+  async function failThenRetry(button: 'Retry' | 'Start over') {
+    mode.value = 'failreport';
+    mode.calls = 0;
+    mode.prompts = [];
+    const orig = console.error;
+    console.error = () => {};
+    await send('investigate INC1');
+    await waitFor(() => expect(screen.getByText(/Provider overloaded/)).toBeTruthy(), { timeout: 3000 });
+    expect(mode.calls).toBe(2);
+    expect(screen.getByText('Start over')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByText(button));
+    });
+    await waitFor(() => expect(screen.getByText(/there/)).toBeTruthy(), { timeout: 3000 });
+    console.error = orig;
+  }
+
+  it('Retry continues the turn and keeps the tool results gathered so far', async () => {
+    await failThenRetry('Retry');
+    // The resumed request starts with the earlier tool call and its result; nothing is redone.
+    expect(mode.calls).toBe(3);
+    const prompt = mode.prompts[2];
+    expect(prompt.filter((m: any) => m.role === 'user')).toHaveLength(1);
+    const tool = prompt.find((m: any) => m.role === 'tool');
+    expect(tool?.content[0]).toMatchObject({ toolCallId: 't1', toolName: 'list_tabs' });
+    expect(screen.queryByText(/Provider overloaded/)).toBeNull();
+  });
+
+  it('Start over runs the turn again from scratch', async () => {
+    await failThenRetry('Start over');
+    // The first step is redone: the request after the error has no tool history.
+    const prompt = mode.prompts[2];
+    expect(prompt.some((m: any) => m.role === 'tool')).toBe(false);
   });
 });
 

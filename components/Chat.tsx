@@ -2,6 +2,7 @@ import { useChat } from '@ai-sdk/react';
 import { lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from 'ai';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LocalAgentTransport } from '@/lib/agent/agent';
+import { canResume, prepareResume } from '@/lib/agent/resume';
 import { saveChat, type StoredChat } from '@/lib/chat-store';
 import { MODE_IDS, MODES, modeInfo } from '@/lib/modes';
 import { PROVIDER_LABELS, saveSettings, type AgentMode, type ProviderId, type Settings } from '@/lib/settings';
@@ -24,12 +25,13 @@ export default function Chat({
   settingsRef.current = settings;
   const transport = useMemo(() => new LocalAgentTransport(() => settingsRef.current), []);
 
-  const { messages, sendMessage, status, stop, error, regenerate, addToolApprovalResponse, clearError } = useChat({
-    id: chat.id,
-    messages: chat.messages,
-    transport,
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-  });
+  const { messages, setMessages, sendMessage, status, stop, error, regenerate, addToolApprovalResponse, clearError } =
+    useChat({
+      id: chat.id,
+      messages: chat.messages,
+      transport,
+      sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
+    });
 
   const busy = status === 'submitted' || status === 'streaming';
 
@@ -54,6 +56,19 @@ export default function Chat({
     // would treat any returned value as the effect's cleanup and crash calling it.
     bottomRef.current?.scrollIntoView({ block: 'end' });
   }, [messages]);
+
+  // After an error, Retry continues the same turn from what it already gathered (half-finished tool
+  // calls are marked interrupted); Start over drops the turn's reply and runs it again from scratch.
+  const resumable = !!error && !busy && canResume(messages as UIMessage[]);
+  const retry = () => {
+    if (busy) return;
+    if (!canResume(messages as UIMessage[])) {
+      regenerate();
+      return;
+    }
+    setMessages(prepareResume(messages as UIMessage[]) as typeof messages);
+    sendMessage();
+  };
 
   const [input, setInput] = useState('');
   const submit = (text = input) => {
@@ -155,9 +170,25 @@ export default function Chat({
           <div className="rounded border border-red-400 bg-red-50 p-2 text-xs text-red-900 dark:bg-red-950 dark:text-red-200">
             <div className="font-medium">Error</div>
             <div className="whitespace-pre-wrap break-words">{error.message}</div>
-            <button className="mt-1 underline" onClick={() => regenerate()}>
-              Retry
-            </button>
+            <div className="mt-1 flex items-center gap-3">
+              <button
+                className="underline"
+                onClick={retry}
+                title={resumable ? 'Continue from where it stopped, keeping the results so far' : 'Send again'}
+              >
+                Retry
+              </button>
+              {resumable && (
+                <button
+                  className="underline opacity-75"
+                  onClick={() => regenerate()}
+                  title="Discard this reply and run the request again from the start"
+                >
+                  Start over
+                </button>
+              )}
+            </div>
+            {resumable && <div className="mt-1 opacity-75">Retry keeps the steps and results so far.</div>}
           </div>
         )}
         <div ref={bottomRef} />
