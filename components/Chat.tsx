@@ -16,10 +16,12 @@ export default function Chat({
   chat,
   settings,
   onNewChat,
+  onShowHistory,
 }: {
   chat: StoredChat;
   settings: Settings;
   onNewChat: () => void;
+  onShowHistory?: () => void;
 }) {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -47,7 +49,7 @@ export default function Chat({
 
   // Save the conversation whenever a turn settles.
   useEffect(() => {
-    if (!busy) saveChat({ id: chat.id, messages: messages as UIMessage[] }).catch(console.error);
+    if (!busy) saveChat({ id: chat.id, messages: messages as UIMessage[], mode: settingsRef.current.mode ?? 'investigate' }).catch(console.error);
   }, [busy, messages, chat.id]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -116,6 +118,11 @@ export default function Chat({
           {p.model}
         </span>
         <div className="ml-auto flex gap-1">
+          {onShowHistory && (
+            <button className="btn" onClick={onShowHistory} disabled={busy} title="Past chats">
+              History
+            </button>
+          )}
           <button className="btn" onClick={onNewChat} disabled={busy} title="New chat">
             New
           </button>
