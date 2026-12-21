@@ -53,6 +53,9 @@ beforeEach(() => {
       local: {
         get: async (k: string) => ({ [k]: store[k] }),
         set: async (o: Record<string, unknown>) => Object.assign(store, o),
+        remove: async (k: string | string[]) => {
+          for (const x of Array.isArray(k) ? k : [k]) delete store[x];
+        },
       },
       onChanged: { addListener() {}, removeListener() {} },
     },
@@ -95,6 +98,33 @@ describe('Chat UI', () => {
     expect(screen.getByText('hi')).toBeTruthy();
     if (m === 'nokey') expect(screen.getByText(/No API key set/)).toBeTruthy();
     else expect(screen.getByText(/there/)).toBeTruthy();
+  });
+});
+
+describe('History', () => {
+  it('finds an earlier chat after New and reopens it', async () => {
+    mode.value = 'text';
+    const { default: App } = await import('../entrypoints/sidepanel/App');
+    const s = { ...DEFAULT_SETTINGS, providers: { ...DEFAULT_SETTINGS.providers, anthropic: { ...DEFAULT_SETTINGS.providers.anthropic, apiKey: 'k' } } };
+    await chrome.storage.local.set({ settings: s });
+    render(<StrictMode><App /></StrictMode>);
+    const box = await screen.findByRole('textbox');
+    fireEvent.change(box, { target: { value: 'look at INC0042' } });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: 'Enter' });
+    });
+    await screen.findByText(/there/);
+    await waitFor(() => expect((screen.getByText('New') as HTMLButtonElement).disabled).toBe(false));
+    await new Promise((r) => setTimeout(r, 50));
+
+    await act(async () => fireEvent.click(screen.getByText('New')));
+    await waitFor(() => expect(screen.queryByText('look at INC0042')).toBeNull());
+
+    await act(async () => fireEvent.click(screen.getByText('History')));
+    const item = await screen.findByText('look at INC0042');
+    await act(async () => fireEvent.click(item));
+    await screen.findByText(/there/);
+    expect(screen.getByText('look at INC0042')).toBeTruthy();
   });
 });
 
