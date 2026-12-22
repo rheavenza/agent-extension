@@ -11,7 +11,11 @@ export interface WorkspaceFile {
   id: string;
   name: string;
   contentType: string;
-  /** Length of the stored text in characters, which is also what the limits count. */
+  /** What is stored: text (the default), or an image as base64. */
+  kind?: 'text' | 'image';
+  /** How the stored content differs from the original file, e.g. "Text of a PDF, 3 page(s)". */
+  note?: string;
+  /** Length of the stored content in characters, which is also what the limits count. */
   chars: number;
   source: FileSource;
   /** Where it came from: a URL, or the attachment's sys_id. Saving the same origin again replaces the file. */
@@ -21,6 +25,8 @@ export interface WorkspaceFile {
   savedAt: string;
 }
 
+/** Size of an original file, before its text is extracted. */
+export const MAX_RAW_BYTES = 25_000_000;
 export const MAX_FILE_CHARS = 10_000_000;
 export const MAX_TOTAL_CHARS = 100_000_000;
 export const MAX_FILES = 200;
@@ -44,8 +50,8 @@ export function cleanName(raw: string | undefined | null): string {
   return t.slice(0, 119 - ext.length) + '…' + ext;
 }
 
-export const notTextMessage = (name: string) =>
-  `${name} is not a text file. The workspace keeps text files only (logs, txt, JSON, CSV, XML, ...); PDFs, images, Office files and archives can't be opened yet.`;
+export const unsupportedMessage = (name: string) =>
+  `${name} is not a type the workspace can open. It opens text files (logs, txt, JSON, CSV, XML, ...), PDFs, images (PNG, JPEG, GIF, WebP, BMP), Excel .xlsx files and .zip archives.`;
 
 /**
  * Decodes a file's bytes as text, or throws a readable error if it is binary. A BOM wins over the
@@ -63,10 +69,10 @@ export function decodeText(bytes: Uint8Array, name: string, contentType = ''): s
   }
   const text = decoder.decode(bytes);
   const head = text.slice(0, 8000);
-  if (head.includes('\0') || head.startsWith('%PDF-')) throw new Error(notTextMessage(name));
+  if (head.includes('\0')) throw new Error(unsupportedMessage(name));
   // A log with a few bad bytes is still text. Unless the type or extension says text, many are not.
   const bad = head.split('\ufffd').length - 1;
-  if (bad > head.length * (isTextAttachment(contentType, name) ? 0.3 : 0.02)) throw new Error(notTextMessage(name));
+  if (bad > head.length * (isTextAttachment(contentType, name) ? 0.3 : 0.02)) throw new Error(unsupportedMessage(name));
   return text;
 }
 

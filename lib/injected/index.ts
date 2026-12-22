@@ -18,6 +18,8 @@ export async function snowFetchInPage(
   method: string,
   body: string | null,
   accept: string | null = null,
+  /** Return the body as base64, for binary files. */
+  binary = false,
 ): Promise<InPageResponse> {
   const w = window as unknown as Record<string, any>;
   let token: string | undefined = typeof w.g_ck === 'string' ? w.g_ck : undefined;
@@ -48,6 +50,16 @@ export async function snowFetchInPage(
   if (body) headers['Content-Type'] = 'application/json';
   if (token) headers['X-UserToken'] = token;
   const res = await fetch(path, { method, headers, body: body ?? undefined, credentials: 'same-origin' });
+  if (binary && res.ok) {
+    const blob = await res.blob();
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(blob);
+    });
+    return { ok: true, status: res.status, text: dataUrl.slice(dataUrl.indexOf(',') + 1), hasToken: !!token, url: res.url };
+  }
   const text = await res.text();
   return { ok: res.ok, status: res.status, text: text.slice(0, accept ? 10_000_000 : 3_000_000), hasToken: !!token, url: res.url };
 }

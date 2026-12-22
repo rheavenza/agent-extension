@@ -41,7 +41,7 @@ For development, `pnpm dev` launches Chromium with hot reload (it needs Chrome o
 | `servicenow_related` | Changes on the same CI that overlap the incident window (minutes before the incident, in progress or not), other incidents on the CI, and open problems. Filtered by raw UTC times in code. | – |
 | `servicenow_kb_search` | Searches published knowledge articles (full-text, falling back to title words) | – |
 | `servicenow_attachments` / `servicenow_read_attachment` | Lists a record's attachments and reads text ones: start and end of the file, or only lines containing given terms, with line numbers | – |
-| `servicenow_save_attachment` | Saves a text attachment to the [file workspace](#file-workspace) | – |
+| `servicenow_save_attachment` | Saves an attachment (text, PDF, image, Excel, zip) to the [file workspace](#file-workspace) | – |
 | `servicenow_add_note` | Adds a work note or comment | **always** |
 | `splunk_search` | Runs SPL through Splunk Web's `splunkd/__raw` proxy with your session and CSRF cookie, polls the job, and returns capped results. It then shows the job (`?sid=`) in a Splunk tab the agent opens in the background and reuses, so you see the same search. Your own Splunk tabs are never navigated. | only for `delete`, `collect`, `outputlookup`, `sendemail`, `map`, `rest`, `script`, `savedsearch`, …, and for macros not listed under **Settings → Trusted Splunk macros** |
 | `splunk_get_results` | Reads more rows from a job by sid (paging, specific fields) without running the search again | – |
@@ -84,14 +84,26 @@ Manage notes in **Settings → Memory**: search, edit, delete, and export/import
 
 ## File workspace
 
-Both modes share a private workspace of text files, kept inside the extension between chats. Files get there three ways:
+Both modes share a private workspace of files, kept inside the extension between chats. Files get there three ways:
 - **Attach** in the chat box (or **Files → Add**) adds files from your computer.
 - In SNOW → Splunk mode, the agent saves ticket attachments with `servicenow_save_attachment`.
 - In Browser mode, the agent downloads links with `browser_save_file`. It fetches them with your session, so nothing lands in your Downloads folder. Sites that build a file only when you click a button don't work this way: download the file yourself and attach it.
 
 **Files** lists what is stored and lets you delete it. Files stay in this browser, but the parts the agent opens are sent to your model provider, like ticket and page text, and are wrapped as untrusted data.
 
-Text files only (logs, txt, JSON, CSV, XML, code): no PDFs, images, Office files or archives yet. Limits: 10 MB per file, 100 MB and 200 files in total. Nothing is deleted automatically; when the workspace is full, saving fails until you delete something.
+What it can open, recognised by content rather than by name:
+
+| Type | What the agent gets |
+|---|---|
+| Text (logs, txt, JSON, CSV, XML, code) | The text |
+| PDF | The text, page by page. Pictures in it are not included, and scanned PDFs have no text to read: attach a screenshot instead. |
+| Excel (`.xlsx`, `.xlsm`) | Every sheet as numbered CSV rows, with the last calculated value of formulas |
+| Images (PNG, JPEG, GIF, WebP, BMP) | The picture itself, scaled to at most 1568 px. Works with Anthropic and OpenAI models that accept images. With NVIDIA NIM the agent says it can't see the image. |
+| `.zip` | Each file inside, saved separately (first 50; zips inside zips are skipped) |
+
+Word, PowerPoint, old `.xls` and other archives can't be opened yet. Only the extracted text or scaled picture is kept, not the original file.
+
+Limits: 25 MB per original file, 10 MB of text per file, 100 MB and 200 files in total. Nothing is deleted automatically; when the workspace is full, saving fails until you delete something.
 
 Files saved in SNOW → Splunk mode can hold ticket or log data, so opening one in Browser mode asks you first.
 
@@ -111,7 +123,7 @@ The agent looks at the page with `browser_snapshot`, which lists the interactive
 | `browser_scroll` | Scroll the page or its main pane, or scroll to a ref | site access |
 | `browser_media` | play / pause / seek / skip / mute / volume / rate / status | site access |
 | `browser_navigate` | Open a URL (http(s) only), back, forward, reload | opening another site |
-| `browser_save_file` | Downloads a text file from a link to the [file workspace](#file-workspace), with your session | downloads from another site |
+| `browser_save_file` | Downloads a file (text, PDF, image, Excel, zip) from a link to the [file workspace](#file-workspace), with your session | downloads from another site |
 | `workspace_files` / `workspace_read` / `workspace_search` | Lists, opens and searches files in the [file workspace](#file-workspace) | files saved in SNOW → Splunk mode |
 | `browser_wait` | Wait for text, a selector, load, a URL change or media end | site access |
 
@@ -130,7 +142,7 @@ lib/agent/    ToolLoopAgent + in-page transport, system prompts (per mode)
 lib/modes.ts  per-mode tools, suggestions and UI text
 lib/browser/  browser mode: approval rules, URL helpers, CDP trusted input
 lib/memory/   playbook notes: pure logic (core) + chrome.storage (store)
-lib/workspace/ file workspace: pure logic (core), chrome.storage (store), downloads, uploads
+lib/workspace/ file workspace: pure logic (core), chrome.storage (store), file readers (ingest, pdf, xlsx, image), downloads, uploads
 lib/llm/      provider factory (Anthropic / OpenAI / NIM via OpenAI-compatible)
 lib/tools/    tool definitions + approval rules
 lib/servicenow, lib/splunk   REST clients + pure helpers (URL parsing, SPL guard, result trimming)

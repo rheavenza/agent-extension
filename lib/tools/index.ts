@@ -178,7 +178,7 @@ export function buildTools(s: Settings) {
 
     servicenow_attachments: tool({
       description:
-        "List a record's attachments (users often attach log extracts, HAR files or screenshots). Use servicenow_read_attachment to read a text one.",
+        "List a record's attachments (users often attach log extracts, HAR files or screenshots). Use servicenow_read_attachment to read a text one, or servicenow_save_attachment for a PDF, image, Excel file or zip.",
       inputSchema: z.object({
         table: z.string().describe('Table from read_servicenow_ticket, e.g. incident'),
         sys_id: z.string().describe('sys_id from read_servicenow_ticket'),

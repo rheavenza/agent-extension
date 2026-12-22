@@ -199,5 +199,6 @@ describe('ErrorBoundary', () => {
     });
     await waitFor(() => expect(JSON.stringify(mode.prompts)).toMatch(/Attached: app\.log \(f_[0-9a-f]{8}\)/));
     expect(screen.queryByLabelText('Attached files')).toBeNull();
+    await screen.findByText('there'); // let the reply finish before the page is torn down
   });
 });

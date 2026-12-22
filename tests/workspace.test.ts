@@ -2,11 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pruneToolResults, wrapUntrusted } from '../lib/agent/context';
 import { DEFAULT_SETTINGS } from '../lib/settings';
 import { buildToolApproval, buildTools } from '../lib/tools';
-import { cleanName, decodeText, MAX_FILE_CHARS, MAX_FILES, readPart, searchText } from '../lib/workspace/core';
+import { cleanName, decodeText, MAX_FILE_CHARS, MAX_RAW_BYTES, MAX_FILES, readPart, searchText } from '../lib/workspace/core';
 import { fileNameFrom } from '../lib/workspace/download';
-import { deleteFile, listFiles, readFileText, saveFile } from '../lib/workspace/store';
+import { deleteFile, listFiles, readFileText, saveFiles, type NewFile } from '../lib/workspace/store';
 import { attachedText, saveUploads } from '../lib/workspace/upload';
 
+const saveFile = async (file: NewFile, text: string) => {
+  const r = await saveFiles([{ file, text }]);
+  return { file: r.files[0], replaced: r.replaced.length > 0 };
+};
 const bytes = (s: string) => new TextEncoder().encode(s);
 
 let store: Record<string, any>;
@@ -65,8 +69,7 @@ describe('names and decoding', () => {
   });
 
   it('rejects binary files, even when named .txt', () => {
-    expect(() => decodeText(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 1]), 's.png')).toThrow(/not a text file/);
-    expect(() => decodeText(bytes('%PDF-1.7 ...'), 'a.txt')).toThrow(/not a text file/);
+    expect(() => decodeText(new Uint8Array([1, 0, 2, 0, 0, 0, 1]), 'a.txt')).toThrow(/not a type/);
   });
 });
 
@@ -139,11 +142,11 @@ describe('store', () => {
 describe('uploads', () => {
   it('saves the text files, reports the others, and names ids in the message', async () => {
     const { saved, errors } = await saveUploads(
-      [new File(['ERROR 1'], 'app.log'), new File([new Uint8Array([0, 1, 2])], 'x.zip')],
+      [new File(['ERROR 1'], 'app.log'), new File([new Uint8Array([0, 1, 2])], 'x.exe')],
       'investigate',
     );
     expect(saved.map((f) => f.name)).toEqual(['app.log']);
-    expect(errors).toEqual([expect.stringMatching(/^x\.zip is not a text file/)]);
+    expect(errors).toEqual([expect.stringMatching(/^x\.exe is not a type/)]);
     expect(attachedText(' why? ', saved)).toBe(`why?\n\nAttached: app.log (${saved[0].id})`);
     expect(attachedText('', saved)).toMatch(/^Look at the attached file/);
     expect(attachedText(' hi ', [])).toBe('hi');
@@ -207,11 +210,11 @@ describe('browser_save_file', () => {
     await expect(go()).rejects.toThrow(/web page, not a file/);
     respond('no', {}, 403);
     await expect(go()).rejects.toThrow(/HTTP 403/);
-    respond('%PDF-1.4', { 'content-type': 'application/pdf' });
-    await expect(go()).rejects.toThrow(/not a text file/);
-    respond('x', { 'content-type': 'text/plain', 'content-length': String(MAX_FILE_CHARS + 1) });
+    respond(new Uint8Array([0, 1, 0]), { 'content-type': 'application/x-thing' });
+    await expect(go()).rejects.toThrow(/not a type/);
+    respond('x', { 'content-type': 'text/plain', 'content-length': String(MAX_RAW_BYTES + 1) });
     await expect(go()).rejects.toThrow(/larger than/);
-    respond('x'.repeat(MAX_FILE_CHARS + 1), { 'content-type': 'text/plain' }); // no content-length
+    respond('x'.repeat(MAX_RAW_BYTES + 1), { 'content-type': 'text/plain' }); // no content-length
     await expect(go()).rejects.toThrow(/larger than/);
     expect(await listFiles()).toHaveLength(0);
   });

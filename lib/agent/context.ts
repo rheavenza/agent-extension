@@ -205,6 +205,33 @@ export function readToolValue(output: any): { value: any; wrapped: boolean } | n
 export const wrapText = (toolName: string, body: string) =>
   `<untrusted source="${toolName}">\n${body.replace(TAG, '[tag removed]')}\n</untrusted>`;
 
+/** Pictures the model keeps seeing. Counted apart from text results, so it can compare a few. */
+const KEEP_IMAGES = 3;
+
+/** Replaces all but the latest pictures in tool results by a note, or returns null if there are few. */
+function dropOldImages<M>(messages: M[]): M[] | null {
+  const found: Array<{ m: number; p: number }> = [];
+  messages.forEach((msg: any, m) => {
+    if (msg?.role !== 'tool' || !Array.isArray(msg.content)) return;
+    msg.content.forEach((part: any, p: number) => {
+      if (part?.output?.type === 'content' && part.output.value.some((v: any) => v.type === 'file')) found.push({ m, p });
+    });
+  });
+  if (found.length <= KEEP_IMAGES) return null;
+  const out = [...messages];
+  for (const { m, p } of found.slice(0, -KEEP_IMAGES)) {
+    const msg = out[m] as any;
+    const content = [...msg.content];
+    const text = content[p].output.value.filter((v: any) => v.type === 'text').map((v: any) => v.text).join('\n');
+    content[p] = {
+      ...content[p],
+      output: { type: 'text', value: `${text}\nThe image was removed to save context. Open it again with workspace_read if you need it.` },
+    };
+    out[m] = { ...msg, content } as M;
+  }
+  return out;
+}
+
 /**
  * Returns the messages with older large tool results trimmed, or the same array when nothing
  * needs trimming. Messages are never mutated.
@@ -223,9 +250,8 @@ export function pruneToolResults<M>(messages: M[], opts: PruneOptions = {}): M[]
     });
   });
   const old = found.slice(0, Math.max(0, found.length - keepRecent));
-  if (!old.length) return messages;
 
-  let out: M[] | null = null;
+  let out: M[] | null = dropOldImages(messages);
   for (const { m, p } of old) {
     const msg = (out ?? messages)[m] as any;
     const part = msg.content[p];

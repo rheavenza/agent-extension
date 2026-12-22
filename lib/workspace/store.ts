@@ -1,5 +1,4 @@
 import {
-  cleanName,
   formatSize,
   MAX_FILE_CHARS,
   MAX_FILES,
@@ -28,6 +27,7 @@ export async function getFile(id: string): Promise<WorkspaceFile | undefined> {
   return (await listFiles()).find((f) => f.id === id);
 }
 
+/** A file's stored content: its text, or an image's base64. */
 export async function readFileText(id: string): Promise<string> {
   const r = await chrome.storage.local.get(textKey(id));
   if (typeof r[textKey(id)] !== 'string') throw new Error(`No file ${id} in the workspace. Call workspace_files.`);
@@ -37,30 +37,36 @@ export async function readFileText(id: string): Promise<string> {
 export type NewFile = Omit<WorkspaceFile, 'id' | 'chars' | 'savedAt'>;
 
 /**
- * Saves a file. One from the same place (same attachment or URL) is replaced and keeps its id.
- * Nothing is deleted to make room: a full workspace is an error the user resolves.
+ * Saves files, all or none. One from the same place (same attachment or URL) is replaced and keeps
+ * its id. Nothing is deleted to make room: a full workspace is an error the user resolves.
  */
-export function saveFile(file: NewFile, text: string): Promise<{ file: WorkspaceFile; replaced: boolean }> {
-  const name = cleanName(file.name);
+export function saveFiles(items: Array<{ file: NewFile; text: string }>): Promise<{ files: WorkspaceFile[]; replaced: string[] }> {
   return exclusive(async () => {
-    if (text.length > MAX_FILE_CHARS) throw new Error(tooLargeMessage(name));
-    const list = await listFiles();
-    const prev = file.origin ? list.find((f) => f.source === file.source && f.origin === file.origin) : undefined;
-    const others = list.filter((f) => f !== prev);
-    if (others.length >= MAX_FILES || others.reduce((n, f) => n + f.chars, text.length) > MAX_TOTAL_CHARS) {
+    let list = await listFiles();
+    const texts: Record<string, string> = {};
+    const files: WorkspaceFile[] = [];
+    const replaced: string[] = [];
+    for (const { file, text } of items) {
+      if (text.length > MAX_FILE_CHARS) throw new Error(tooLargeMessage(file.name));
+      const prev = file.origin ? list.find((f) => f.source === file.source && f.origin === file.origin) : undefined;
+      const saved: WorkspaceFile = {
+        ...file,
+        id: prev?.id ?? `f_${crypto.randomUUID().slice(0, 8)}`,
+        chars: text.length,
+        savedAt: new Date().toISOString(),
+      };
+      if (prev) replaced.push(prev.id);
+      files.push(saved);
+      texts[textKey(saved.id)] = text;
+      list = [saved, ...list.filter((f) => f !== prev)];
+    }
+    if (list.length > MAX_FILES || list.reduce((n, f) => n + f.chars, 0) > MAX_TOTAL_CHARS) {
       throw new Error(
         `The workspace is full (${MAX_FILES} files or ${formatSize(MAX_TOTAL_CHARS)}). Ask the user to delete files they no longer need under Files.`,
       );
     }
-    const saved: WorkspaceFile = {
-      ...file,
-      name,
-      id: prev?.id ?? `f_${crypto.randomUUID().slice(0, 8)}`,
-      chars: text.length,
-      savedAt: new Date().toISOString(),
-    };
-    await chrome.storage.local.set({ [textKey(saved.id)]: text, [INDEX_KEY]: [saved, ...others] });
-    return { file: saved, replaced: !!prev };
+    await chrome.storage.local.set({ ...texts, [INDEX_KEY]: list });
+    return { files, replaced };
   });
 }
 
