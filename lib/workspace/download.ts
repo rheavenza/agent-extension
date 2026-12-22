@@ -1,5 +1,5 @@
 import { originOf, originPattern } from '../browser/site';
-import { cleanName, decodeText, MAX_FILE_CHARS, tooLargeMessage } from './core';
+import { cleanName, formatSize, MAX_RAW_BYTES } from './core';
 
 /** File name from Content-Disposition (filename* first), else from the URL. */
 export function fileNameFrom(disposition: string | null, url: string): string {
@@ -13,9 +13,11 @@ export function fileNameFrom(disposition: string | null, url: string): string {
   }
 }
 
+const tooLarge = (name: string) => new Error(`${name} is larger than ${formatSize(MAX_RAW_BYTES)}, the most one file can be.`);
+
 /** Reads a body, giving up as soon as it passes the limit instead of buffering all of it. */
 async function readCapped(res: Response, name: string): Promise<Uint8Array> {
-  if (Number(res.headers.get('content-length') ?? 0) > MAX_FILE_CHARS) throw new Error(tooLargeMessage(name));
+  if (Number(res.headers.get('content-length') ?? 0) > MAX_RAW_BYTES) throw tooLarge(name);
   const chunks: Uint8Array[] = [];
   let size = 0;
   const reader = res.body?.getReader();
@@ -23,9 +25,9 @@ async function readCapped(res: Response, name: string): Promise<Uint8Array> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > MAX_FILE_CHARS) {
+    if (size > MAX_RAW_BYTES) {
       await reader.cancel();
-      throw new Error(tooLargeMessage(name));
+      throw tooLarge(name);
     }
     chunks.push(value);
   }
@@ -39,10 +41,10 @@ async function readCapped(res: Response, name: string): Promise<Uint8Array> {
 }
 
 /**
- * Fetches a text file with the user's session. It runs in the extension page, where a granted host
+ * Fetches a file with the user's session. It runs in the extension page, where a granted host
  * permission lifts CORS and sends the site's cookies; the caller's approval asks for that grant.
  */
-export async function downloadText(url: string, signal?: AbortSignal) {
+export async function downloadFile(url: string, signal?: AbortSignal) {
   const origin = originOf(url)!;
   if (!(await chrome.permissions.contains({ origins: [originPattern(origin)] }))) {
     throw new Error(`The extension has no access to ${origin}, so it can't download from it.`);
@@ -70,5 +72,5 @@ export async function downloadText(url: string, signal?: AbortSignal) {
       'That address returned a web page, not a file (it may be a login, preview or error page). Open it with browser_navigate and look for the real download link, or use read_page_text to read it.',
     );
   }
-  return { name, contentType: type.split(';')[0].trim(), text: decodeText(await readCapped(res, name), name, type) };
+  return { name, contentType: type, bytes: await readCapped(res, name) };
 }

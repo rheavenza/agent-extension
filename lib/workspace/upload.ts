@@ -1,6 +1,6 @@
 import type { AgentMode } from '../settings';
-import { cleanName, decodeText, MAX_FILE_CHARS, tooLargeMessage, type WorkspaceFile } from './core';
-import { saveFile } from './store';
+import { cleanName, formatSize, MAX_RAW_BYTES, type WorkspaceFile } from './core';
+import { ingest } from './ingest';
 
 /** Saves files the user picked. One bad file doesn't stop the others. */
 export async function saveUploads(files: File[], mode: AgentMode): Promise<{ saved: WorkspaceFile[]; errors: string[] }> {
@@ -9,9 +9,11 @@ export async function saveUploads(files: File[], mode: AgentMode): Promise<{ sav
   for (const f of files) {
     const name = cleanName(f.name);
     try {
-      if (f.size > MAX_FILE_CHARS) throw new Error(tooLargeMessage(name));
-      const text = decodeText(new Uint8Array(await f.arrayBuffer()), name, f.type);
-      saved.push((await saveFile({ name, contentType: f.type, source: 'upload', mode }, text)).file);
+      // Checked before reading it into memory.
+      if (f.size > MAX_RAW_BYTES) throw new Error(`${name} is larger than ${formatSize(MAX_RAW_BYTES)}, the most one file can be.`);
+      const r = await ingest(new Uint8Array(await f.arrayBuffer()), { name, contentType: f.type, source: 'upload', mode });
+      saved.push(...r.files);
+      if (r.skipped.length) errors.push(`Not added from ${name}:\n${r.skipped.join('\n')}`);
     } catch (e) {
       errors.push((e as Error).message);
     }
@@ -24,5 +26,5 @@ export function attachedText(text: string, files: WorkspaceFile[]): string {
   const t = text.trim();
   if (!files.length) return t;
   const list = files.map((f) => `${f.name} (${f.id})`).join(', ');
-  return `${t || 'Look at the attached file.'}\n\nAttached: ${list}`;
+  return `${t || `Look at the attached file${files.length > 1 ? 's' : ''}.`}\n\nAttached: ${list}`;
 }

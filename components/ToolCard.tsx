@@ -205,7 +205,7 @@ export default function ToolCard({
           : name === 'browser_media' && out?.ref
             ? `${out.paused ? 'paused' : 'playing'} · ${out.currentTime ?? 0}s${out.duration ? ` / ${out.duration}s` : ''}${out.muted ? ' · muted' : ''}`
             : /^(workspace_read|browser_save_file|servicenow_save_attachment)$/.test(name) && out?.name
-              ? `${out.name} · ${formatSize(out.chars ?? 0)}`
+              ? `${out.name} · ${out.image ? 'image' : formatSize(out.chars ?? 0)}`
             : out?.navigated && out.url
               ? `now on ${out.url}`
               : '';

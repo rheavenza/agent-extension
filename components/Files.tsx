@@ -65,7 +65,7 @@ export default function Files({ mode, onBack }: { mode: AgentMode; onBack: () =>
           <div className="p-3 text-sm text-zinc-500">Loading…</div>
         ) : files.length === 0 ? (
           <div className="p-3 text-sm text-zinc-500">
-            No files yet. The agent can save text files here from tickets and web links, and you can add your own. They stay in
+            No files yet. The agent can save files here from tickets and web links, and you can add your own: text, PDFs, images, Excel (.xlsx) and zips. They stay in
             this browser until you delete them; parts the agent opens are sent to your model provider.
           </div>
         ) : (
@@ -77,7 +77,7 @@ export default function Files({ mode, onBack }: { mode: AgentMode; onBack: () =>
                     {f.name}
                   </div>
                   <div className="truncate text-xs text-zinc-500" title={f.source === 'web' ? f.origin : undefined}>
-                    {SOURCES[f.source]} · {formatSize(f.chars)} · {new Date(f.savedAt).toLocaleDateString()}
+                    {SOURCES[f.source]} · {f.note ? `${f.note.split(/[,;]/)[0]} · ` : ''}{formatSize(f.chars)} · {new Date(f.savedAt).toLocaleDateString()}
                   </div>
                 </div>
                 <button

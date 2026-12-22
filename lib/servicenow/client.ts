@@ -1,4 +1,4 @@
-import { cleanName, MAX_FILE_CHARS, notTextMessage, tooLargeMessage } from '../workspace/core';
+import { cleanName, formatSize, MAX_RAW_BYTES } from '../workspace/core';
 import { snowFetchInPage } from '../injected';
 import { runInTab } from '../tabs';
 import { compactJournal, compactRecord, type JournalEntry } from './record';
@@ -17,11 +17,11 @@ import {
 } from './related';
 import { isTicketNumber } from './url';
 
-async function call(tabId: number, path: string, method = 'GET', body?: unknown, accept?: string) {
+async function call(tabId: number, path: string, method = 'GET', body?: unknown, accept?: string, binary = false) {
   const res = await runInTab(
     tabId,
     snowFetchInPage,
-    [path, method, body ? JSON.stringify(body) : null, accept ?? null],
+    [path, method, body ? JSON.stringify(body) : null, accept ?? null, binary],
     'MAIN',
   );
   if (accept && res.ok) return { __text: res.text };
@@ -268,19 +268,19 @@ export async function listAttachments(tabId: number, table: string, sysId: strin
   }));
 }
 
-/** The whole text of an attachment, for the file workspace. */
-export async function fetchAttachmentText(tabId: number, sysId: string) {
+/** An attachment's bytes, for the file workspace. */
+export async function fetchAttachment(tabId: number, sysId: string) {
   if (!isSysId(sysId)) throw new Error('Pass the attachment sys_id from servicenow_attachments.');
   const meta = (await call(tabId, `/api/now/attachment/${enc(sysId)}`)).result ?? {};
   const name = cleanName(meta.file_name);
-  const type = String(meta.content_type ?? '');
-  if (!isTextAttachment(type, name)) throw new Error(notTextMessage(name));
-  // Checked up front: the in-page fetch silently cuts longer texts.
-  if (Number(meta.size_bytes ?? 0) > MAX_FILE_CHARS) {
-    throw new Error(`${tooLargeMessage(name)} Use servicenow_read_attachment with contains instead.`);
+  if (Number(meta.size_bytes ?? 0) > MAX_RAW_BYTES) {
+    throw new Error(
+      `${name} is larger than ${formatSize(MAX_RAW_BYTES)}, the most one file can be. For a text file, use servicenow_read_attachment with contains instead.`,
+    );
   }
-  const res = await call(tabId, `/api/now/attachment/${enc(sysId)}/file`, 'GET', undefined, '*/*');
-  return { name, type, text: String((res as any).__text ?? '') };
+  const res = await call(tabId, `/api/now/attachment/${enc(sysId)}/file`, 'GET', undefined, '*/*', true);
+  const bytes = Uint8Array.from(atob(String((res as any).__text ?? '')), (c) => c.charCodeAt(0));
+  return { name, contentType: String(meta.content_type ?? ''), bytes };
 }
 
 /** Read a text attachment (logs, JSON, CSV, ...): its start and end, or only the lines matching some terms. */
@@ -298,7 +298,7 @@ export async function readAttachment(
       file_name: name,
       content_type: type,
       readable: false,
-      reason: 'Not a text file. Images, PDFs and archives cannot be read here; ask the user to look at it.',
+      reason: 'Not a text file. For a PDF, image, Excel .xlsx or .zip, call servicenow_save_attachment, then open it with workspace_read.',
     };
   }
   const res = await call(tabId, `/api/now/attachment/${enc(sysId)}/file`, 'GET', undefined, '*/*');

@@ -293,7 +293,7 @@ export default function Chat({
             className="btn"
             onClick={() => fileRef.current?.click()}
             disabled={attaching}
-            title="Attach text files (logs, CSV, JSON, ...)"
+            title="Attach files (text, PDF, images, Excel, zip)"
           >
             {attaching ? 'Attaching…' : 'Attach'}
           </button>
