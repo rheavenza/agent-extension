@@ -182,4 +182,22 @@ describe('ErrorBoundary', () => {
     expect(screen.getByText('The agent panel crashed')).toBeTruthy();
     expect(screen.getAllByText(/kaboom/).length).toBeGreaterThan(0);
   });
+
+  it('attaches a file, sends its id to the model and clears it', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_n: string, fn: () => unknown) => fn() } });
+    mode.value = 'text';
+    mode.prompts = [];
+    const s = { ...DEFAULT_SETTINGS, providers: { ...DEFAULT_SETTINGS.providers, anthropic: { ...DEFAULT_SETTINGS.providers.anthropic, apiKey: 'k' } } };
+    render(<StrictMode><Chat chat={{ id: 'c', messages: [] }} settings={s} onNewChat={() => {}} /></StrictMode>);
+    const file = new File(['ERROR 1'], 'app.log');
+    // jsdom's File has no arrayBuffer()
+    file.arrayBuffer ??= async () => new TextEncoder().encode('ERROR 1').buffer as ArrayBuffer;
+    fireEvent.change(screen.getByLabelText('Attach files'), { target: { files: [file] } });
+    await screen.findByText('app.log');
+    await act(async () => {
+      fireEvent.click(screen.getByText('Send'));
+    });
+    await waitFor(() => expect(JSON.stringify(mode.prompts)).toMatch(/Attached: app\.log \(f_[0-9a-f]{8}\)/));
+    expect(screen.queryByLabelText('Attached files')).toBeNull();
+  });
 });

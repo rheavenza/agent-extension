@@ -23,6 +23,8 @@ const PRUNABLE = new Set([
   'servicenow_read_attachment',
   'servicenow_kb_search',
   'browser_snapshot',
+  'workspace_read',
+  'workspace_search',
 ]);
 
 export interface PruneOptions {
@@ -70,6 +72,16 @@ export function summarizeToolOutput(toolName: string, value: Json, sampleRows = 
         'Older attachment read trimmed to save context. Read it again, with contains, if you need more.',
       );
     }
+    case 'workspace_read':
+      return trimmed(
+        { ...value, text: cut(value.text, 1000) },
+        'Older file read trimmed to save context. The file is still in the workspace: open it again with workspace_read, or use workspace_search.',
+      );
+    case 'workspace_search':
+      return trimmed(
+        { ...value, results: (value.results ?? []).map((r: Json) => ({ ...r, matches: (r.matches ?? []).slice(0, 3) })) },
+        'Older search trimmed to the first 3 matches per file. Search again for more.',
+      );
     case 'servicenow_kb_search':
       return trimmed(
         { ...value, articles: (value.articles ?? []).map((a: Json) => ({ ...a, excerpt: cut(a.excerpt, 200) })) },
@@ -160,6 +172,12 @@ const UNTRUSTED = new Set([
   'browser_media',
   'browser_navigate',
   'browser_wait',
+  // File names and contents come from tickets, sites or the user's disk.
+  'browser_save_file',
+  'servicenow_save_attachment',
+  'workspace_files',
+  'workspace_read',
+  'workspace_search',
 ]);
 
 const TAG = /<\s*\/?\s*untrusted\b/gi;

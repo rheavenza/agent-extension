@@ -1,3 +1,4 @@
+import { cleanName, MAX_FILE_CHARS, notTextMessage, tooLargeMessage } from '../workspace/core';
 import { snowFetchInPage } from '../injected';
 import { runInTab } from '../tabs';
 import { compactJournal, compactRecord, type JournalEntry } from './record';
@@ -265,6 +266,21 @@ export async function listAttachments(tabId: number, table: string, sysId: strin
     created_by: a.sys_created_by,
     readable_as_text: isTextAttachment(String(a.content_type ?? ''), String(a.file_name ?? '')),
   }));
+}
+
+/** The whole text of an attachment, for the file workspace. */
+export async function fetchAttachmentText(tabId: number, sysId: string) {
+  if (!isSysId(sysId)) throw new Error('Pass the attachment sys_id from servicenow_attachments.');
+  const meta = (await call(tabId, `/api/now/attachment/${enc(sysId)}`)).result ?? {};
+  const name = cleanName(meta.file_name);
+  const type = String(meta.content_type ?? '');
+  if (!isTextAttachment(type, name)) throw new Error(notTextMessage(name));
+  // Checked up front: the in-page fetch silently cuts longer texts.
+  if (Number(meta.size_bytes ?? 0) > MAX_FILE_CHARS) {
+    throw new Error(`${tooLargeMessage(name)} Use servicenow_read_attachment with contains instead.`);
+  }
+  const res = await call(tabId, `/api/now/attachment/${enc(sysId)}/file`, 'GET', undefined, '*/*');
+  return { name, type, text: String((res as any).__text ?? '') };
 }
 
 /** Read a text attachment (logs, JSON, CSV, ...): its start and end, or only the lines matching some terms. */
