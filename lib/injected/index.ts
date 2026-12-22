@@ -49,7 +49,7 @@ export async function snowFetchInPage(
   if (token) headers['X-UserToken'] = token;
   const res = await fetch(path, { method, headers, body: body ?? undefined, credentials: 'same-origin' });
   const text = await res.text();
-  return { ok: res.ok, status: res.status, text: text.slice(0, 3_000_000), hasToken: !!token, url: res.url };
+  return { ok: res.ok, status: res.status, text: text.slice(0, accept ? 10_000_000 : 3_000_000), hasToken: !!token, url: res.url };
 }
 
 /** Splunk Web splunkd proxy call (ISOLATED world, reading the CSRF cookie). */

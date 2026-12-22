@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { findUpsertTarget, type Memory } from '@/lib/memory/core';
 import { loadMemories } from '@/lib/memory/store';
 import { grantOriginFromReason } from '@/lib/browser/approval';
+import { formatSize } from '@/lib/workspace/core';
 import { originPattern } from '@/lib/browser/site';
 
 export interface ToolPartLike {
@@ -57,6 +58,11 @@ const LABELS: Record<string, string> = {
   browser_media: 'Media',
   browser_navigate: 'Navigate',
   browser_wait: 'Wait',
+  browser_save_file: 'Save file to workspace',
+  servicenow_save_attachment: 'Save attachment to workspace',
+  workspace_files: 'List workspace files',
+  workspace_read: 'Open file',
+  workspace_search: 'Search files',
 };
 
 /**
@@ -157,6 +163,10 @@ function summary(name: string, input: any): string {
   if (name === 'browser_media') return `${input.action}${input.value != null ? ` ${input.value}` : ''}`;
   if (name === 'browser_navigate') return (input.action ?? 'open') === 'open' ? (input.url ?? '') : input.action;
   if (name === 'browser_wait') return `${input.condition}${input.value ? `: ${input.value}` : ''}`;
+  if (name === 'browser_save_file') return input.url ?? '';
+  if (name === 'servicenow_save_attachment') return input.sys_id ?? '';
+  if (name === 'workspace_read') return `${input.id ?? ''}${input.offset ? ` @${input.offset}` : ''}`;
+  if (name === 'workspace_search') return (input.terms ?? []).join(', ');
   if (name === 'browser_snapshot') return input.tabId != null ? `tab ${input.tabId}` : 'current tab';
   if (name === 'servicenow_read_attachment') return input.contains?.length ? `grep ${input.contains.join(', ')}` : (input.sys_id ?? '');
   return '';
@@ -194,6 +204,8 @@ export default function ToolCard({
           ? `${out.title ?? ''} · ${out.elements?.length ?? 0} elements${out.media?.length ? ` · ${out.media.length} media` : ''}`
           : name === 'browser_media' && out?.ref
             ? `${out.paused ? 'paused' : 'playing'} · ${out.currentTime ?? 0}s${out.duration ? ` / ${out.duration}s` : ''}${out.muted ? ' · muted' : ''}`
+            : /^(workspace_read|browser_save_file|servicenow_save_attachment)$/.test(name) && out?.name
+              ? `${out.name} · ${formatSize(out.chars ?? 0)}`
             : out?.navigated && out.url
               ? `now on ${out.url}`
               : '';

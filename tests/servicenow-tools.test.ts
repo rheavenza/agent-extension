@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { getCi, getRelated, kbSearch, readAttachment } from '../lib/servicenow/client';
+import { fetchAttachmentText, getCi, getRelated, kbSearch, readAttachment } from '../lib/servicenow/client';
 import { wrapUntrusted } from '../lib/agent/context';
 import { buildTools } from '../lib/tools';
 import { DEFAULT_SETTINGS } from '../lib/settings';
@@ -114,5 +114,23 @@ describe('untrusted wrapping covers every data tool', () => {
     const out = wrapUntrusted(msgs) as any[];
     const unwrapped = names.filter((_, i) => out[i].content[0].output.type === 'json');
     expect(unwrapped).toEqual(['servicenow_add_note']);
+  });
+});
+
+describe('fetchAttachmentText', () => {
+  const id = 'c'.repeat(32);
+  const meta = (m: object) => [/attachment\/c+$/, () => ({ body: { result: m } })] as Route;
+
+  it('returns the whole text', async () => {
+    fakeSnow([[/attachment\/c+\/file/, () => ({ text: 'ok\nERROR' })], meta({ file_name: 'app.log', size_bytes: '8' })]);
+    expect(await fetchAttachmentText(1, id)).toEqual({ name: 'app.log', type: '', text: 'ok\nERROR' });
+  });
+
+  it('refuses binary and oversized files before downloading them', async () => {
+    const calls = fakeSnow([meta({ file_name: 's.png', content_type: 'image/png' })]);
+    await expect(fetchAttachmentText(1, id)).rejects.toThrow(/not a text file/);
+    fakeSnow([meta({ file_name: 'big.log', size_bytes: '20000000' })]);
+    await expect(fetchAttachmentText(1, id)).rejects.toThrow(/larger than.*servicenow_read_attachment/);
+    expect(calls).toHaveLength(1);
   });
 });

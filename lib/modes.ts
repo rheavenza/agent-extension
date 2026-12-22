@@ -11,6 +11,9 @@ export interface ModeInfo {
   tools: readonly string[];
 }
 
+/** The file workspace is shared: both modes can list, open and search it. */
+const WORKSPACE_TOOLS = ['workspace_files', 'workspace_read', 'workspace_search'] as const;
+
 export const INVESTIGATE_TOOLS = [
   'list_tabs',
   'read_page_text',
@@ -21,6 +24,7 @@ export const INVESTIGATE_TOOLS = [
   'servicenow_kb_search',
   'servicenow_attachments',
   'servicenow_read_attachment',
+  'servicenow_save_attachment',
   'servicenow_add_note',
   'splunk_search',
   'splunk_get_results',
@@ -35,6 +39,7 @@ export const INVESTIGATE_TOOLS = [
   'search_memory',
   'save_memory',
   'rate_memory',
+  ...WORKSPACE_TOOLS,
 ] as const;
 
 export const MEMORY_TOOLS = ['search_memory', 'save_memory', 'rate_memory'] as const;
@@ -51,6 +56,8 @@ export const BROWSER_TOOLS = [
   'browser_media',
   'browser_navigate',
   'browser_wait',
+  'browser_save_file',
+  ...WORKSPACE_TOOLS,
 ] as const;
 
 export const MODES: Record<AgentMode, ModeInfo> = {

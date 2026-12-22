@@ -6,6 +6,8 @@ import { canResume, prepareResume } from '@/lib/agent/resume';
 import { saveChat, type StoredChat } from '@/lib/chat-store';
 import { MODE_IDS, MODES, modeInfo } from '@/lib/modes';
 import { PROVIDER_LABELS, saveSettings, type AgentMode, type ProviderId, type Settings } from '@/lib/settings';
+import { formatSize, type WorkspaceFile } from '@/lib/workspace/core';
+import { attachedText, saveUploads } from '@/lib/workspace/upload';
 import { formatBuildDetails, formatBuildLabel } from '@/lib/build-info';
 import ErrorBoundary from './ErrorBoundary';
 import Message from './Message';
@@ -17,11 +19,13 @@ export default function Chat({
   settings,
   onNewChat,
   onShowHistory,
+  onShowFiles,
 }: {
   chat: StoredChat;
   settings: Settings;
   onNewChat: () => void;
   onShowHistory?: () => void;
+  onShowFiles?: () => void;
 }) {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -73,12 +77,29 @@ export default function Chat({
   };
 
   const [input, setInput] = useState('');
+  // Files attached to the message being written. They are already in the workspace; the message
+  // tells the agent their ids.
+  const [attached, setAttached] = useState<WorkspaceFile[]>([]);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const attach = async (files: File[]) => {
+    setAttaching(true);
+    const { saved, errors } = await saveUploads(files, settingsRef.current.mode ?? 'investigate');
+    setAttached((a) => [...a, ...saved]);
+    setAttachError(errors.length ? errors.join('\n') : null);
+    setAttaching(false);
+  };
+
+  const canSend = !attaching && (!!input.trim() || attached.length > 0);
   const submit = (text = input) => {
-    const t = text.trim();
-    if (!t || busy) return;
+    const t = attachedText(text, attached);
+    if (!t || busy || attaching) return;
     clearError();
     sendMessage({ text: t });
     setInput('');
+    setAttached([]);
+    setAttachError(null);
   };
 
   const p = settings.providers[settings.provider];
@@ -208,6 +229,32 @@ export default function Chat({
           submit();
         }}
       >
+        {attached.length > 0 && (
+          <ul className="mb-1 flex flex-wrap gap-1" aria-label="Attached files">
+            {attached.map((f) => (
+              <li key={f.id} className="flex max-w-full items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 text-xs dark:bg-zinc-800">
+                <span className="truncate" title={f.name}>
+                  {f.name}
+                </span>
+                <span className="shrink-0 text-zinc-500">{formatSize(f.chars)}</span>
+                <button
+                  type="button"
+                  className="shrink-0 text-zinc-500 hover:text-red-600"
+                  onClick={() => setAttached((a) => a.filter((x) => x.id !== f.id))}
+                  title="Remove from this message (the file stays under Files)"
+                  aria-label={`Remove ${f.name}`}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {attachError && (
+          <div role="alert" className="mb-1 whitespace-pre-wrap break-words text-xs text-red-700 dark:text-red-300">
+            {attachError}
+          </div>
+        )}
         <textarea
           className="w-full resize-none rounded border border-zinc-300 bg-transparent p-2 text-sm outline-none focus:border-blue-500 dark:border-zinc-700"
           rows={3}
@@ -229,12 +276,38 @@ export default function Chat({
           >
             {formatBuildLabel()}
           </span>
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            className="hidden"
+            aria-label="Attach files"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = ''; // so picking the same file again fires a change
+              if (files.length) attach(files);
+            }}
+          />
+          <button
+            type="button"
+            className="btn"
+            onClick={() => fileRef.current?.click()}
+            disabled={attaching}
+            title="Attach text files (logs, CSV, JSON, ...)"
+          >
+            {attaching ? 'Attaching…' : 'Attach'}
+          </button>
+          {onShowFiles && (
+            <button type="button" className="btn" onClick={onShowFiles} title="Files in the agent's workspace">
+              Files
+            </button>
+          )}
           {busy ? (
             <button type="button" className="btn btn-danger" onClick={() => stop()}>
               Stop
             </button>
           ) : (
-            <button type="submit" className="btn btn-primary" disabled={!input.trim()}>
+            <button type="submit" className="btn btn-primary" disabled={!canSend}>
               Send
             </button>
           )}

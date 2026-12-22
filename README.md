@@ -41,6 +41,7 @@ For development, `pnpm dev` launches Chromium with hot reload (it needs Chrome o
 | `servicenow_related` | Changes on the same CI that overlap the incident window (minutes before the incident, in progress or not), other incidents on the CI, and open problems. Filtered by raw UTC times in code. | – |
 | `servicenow_kb_search` | Searches published knowledge articles (full-text, falling back to title words) | – |
 | `servicenow_attachments` / `servicenow_read_attachment` | Lists a record's attachments and reads text ones: start and end of the file, or only lines containing given terms, with line numbers | – |
+| `servicenow_save_attachment` | Saves a text attachment to the [file workspace](#file-workspace) | – |
 | `servicenow_add_note` | Adds a work note or comment | **always** |
 | `splunk_search` | Runs SPL through Splunk Web's `splunkd/__raw` proxy with your session and CSRF cookie, polls the job, and returns capped results. It then shows the job (`?sid=`) in a Splunk tab the agent opens in the background and reuses, so you see the same search. Your own Splunk tabs are never navigated. | only for `delete`, `collect`, `outputlookup`, `sendemail`, `map`, `rest`, `script`, `savedsearch`, …, and for macros not listed under **Settings → Trusted Splunk macros** |
 | `splunk_get_results` | Reads more rows from a job by sid (paging, specific fields) without running the search again | – |
@@ -50,6 +51,7 @@ For development, `pnpm dev` launches Chromium with hot reload (it needs Chrome o
 | `splunk_knowledge` | Lists saved searches, macros, eventtypes or lookups across apps | – |
 | `splunk_metadata` | Lists indexes, sourcetypes, hosts or sources | – |
 | `read_page_text` | Reads the visible text of any tab (shadow DOM and iframes included). Fallback when the APIs are blocked by ACLs. | – |
+| `workspace_files` / `workspace_read` / `workspace_search` | Lists, opens and searches files in the [file workspace](#file-workspace) | – |
 | `search_memory` / `rate_memory` | Recalls saved playbook notes / records whether one helped | – |
 | `save_memory` | Saves or updates a playbook note | **always** |
 
@@ -80,6 +82,19 @@ Each new turn gets a one-line index of saved notes in its prompt. When a ticket 
 
 Manage notes in **Settings → Memory**: search, edit, delete, and export/import as JSON (to copy them to another computer or share them with teammates). You can turn memory off, or have the agent save only when you ask.
 
+## File workspace
+
+Both modes share a private workspace of text files, kept inside the extension between chats. Files get there three ways:
+- **Attach** in the chat box (or **Files → Add**) adds files from your computer.
+- In SNOW → Splunk mode, the agent saves ticket attachments with `servicenow_save_attachment`.
+- In Browser mode, the agent downloads links with `browser_save_file`. It fetches them with your session, so nothing lands in your Downloads folder. Sites that build a file only when you click a button don't work this way: download the file yourself and attach it.
+
+**Files** lists what is stored and lets you delete it. Files stay in this browser, but the parts the agent opens are sent to your model provider, like ticket and page text, and are wrapped as untrusted data.
+
+Text files only (logs, txt, JSON, CSV, XML, code): no PDFs, images, Office files or archives yet. Limits: 10 MB per file, 100 MB and 200 files in total. Nothing is deleted automatically; when the workspace is full, saving fails until you delete something.
+
+Files saved in SNOW → Splunk mode can hold ticket or log data, so opening one in Browser mode asks you first.
+
 ## Browser mode
 
 The agent looks at the page with `browser_snapshot`, which lists the interactive elements and any video/audio, each with a ref such as `e12`. It then acts on those refs. Refs are kept in the extension's isolated world, so the page's DOM is never tagged or changed. A navigation invalidates them, and the tools say so.
@@ -96,6 +111,8 @@ The agent looks at the page with `browser_snapshot`, which lists the interactive
 | `browser_scroll` | Scroll the page or its main pane, or scroll to a ref | site access |
 | `browser_media` | play / pause / seek / skip / mute / volume / rate / status | site access |
 | `browser_navigate` | Open a URL (http(s) only), back, forward, reload | opening another site |
+| `browser_save_file` | Downloads a text file from a link to the [file workspace](#file-workspace), with your session | downloads from another site |
+| `workspace_files` / `workspace_read` / `workspace_search` | Lists, opens and searches files in the [file workspace](#file-workspace) | files saved in SNOW → Splunk mode |
 | `browser_wait` | Wait for text, a selector, load, a URL change or media end | site access |
 
 **Site access is per site.** The first action on a site the extension can't access yet shows **Grant access & continue** on the approval card, and Chrome then asks you for that one origin. **Settings → Browser agent** lists the sites granted this way, each with a Revoke button. Chrome never lets extensions act on `chrome://` pages, other extensions or the extension stores.
@@ -113,6 +130,7 @@ lib/agent/    ToolLoopAgent + in-page transport, system prompts (per mode)
 lib/modes.ts  per-mode tools, suggestions and UI text
 lib/browser/  browser mode: approval rules, URL helpers, CDP trusted input
 lib/memory/   playbook notes: pure logic (core) + chrome.storage (store)
+lib/workspace/ file workspace: pure logic (core), chrome.storage (store), downloads, uploads
 lib/llm/      provider factory (Anthropic / OpenAI / NIM via OpenAI-compatible)
 lib/tools/    tool definitions + approval rules
 lib/servicenow, lib/splunk   REST clients + pure helpers (URL parsing, SPL guard, result trimming)
